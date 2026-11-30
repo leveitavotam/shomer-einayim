@@ -8,6 +8,18 @@
 - **פלט:** `/kaggle/working/model-v0/` (מודל ONNX, משקלים, מדדים, יומן), ואם הוגדר הסוד, גם ענף `model-v0` במאגר הפרטי. **בלי תמונות.**
 - **זמן משוער:** כשעה של GPU.
 
+## גרסה 1: `v1/train_v1.ipynb` (הנוכחית)
+- **מה השתנה:** ראו את הפתיח של `v1/train_v1.py` ואת "תוצאות v0" ב-`docs/MODEL_PLAN.md`.
+- **פלט:** ענף `model-v1` במאגר הפרטי, ובנוסף ענף `train-cache` עם רשימת קבצי ויקישיתוף וציוני המורה. **בלי תמונות.**
+- **זמן משוער:** כשעתיים של GPU בפעם הראשונה. בסבבים הבאים פחות, כי החיפוש וציוני המורה נלקחים מהמטמון.
+- **השוואה אחרי האימון:** `bench.yml` עם `model_branch=model-v1`.
+
+## הרצת גרסה חדשה (כשכבר יש מחברת ב-Kaggle)
+1. במחברת הקיימת: **File ← Import Notebook ← Link**, ולהדביק את הקישור לגרסה החדשה, למשל:
+   `https://raw.githubusercontent.com/leveitavotam/shomer-einayim/main/training/v1/train_v1.ipynb`
+2. לוודא שבצד ימין עדיין מחוברים COCO, ה-GPU, האינטרנט והסוד `REPORTS_TOKEN`.
+3. **Save Version ← Save & Run All (Commit) ← Save**.
+
 ## הרצה ב-Kaggle (בפעם הראשונה)
 1. **מפתח לגיטהאב (פעם אחת):** ליצור מפתח fine-grained **חדש**, באותו אופן כמו `REPORTS_TOKEN`: שם `shomer-kaggle`, מאגר `shomer-einayim-reports` בלבד, Contents: Read and write.
 2. **ייבוא המחברת:** ב-Kaggle: **Create ← New Notebook**, ואז **File ← Import Notebook**, ובלשונית **Link** להדביק:
