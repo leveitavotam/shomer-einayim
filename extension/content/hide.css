@@ -31,3 +31,10 @@ object {
   border-image-source: none !important;
   list-style-image: none !important;
 }
+
+/* מצב אבחון: מסגרת ירוקה סביב תמונה אמיתית שנבדקה ואושרה (לא סביב תמונות חלופיות) */
+html[data-shomer-mark] img[data-shomer-ok]:not([data-shomer-ph]),
+html[data-shomer-mark] input[data-shomer-ok]:not([data-shomer-ph]) {
+  outline: 3px solid #22a06b !important;
+  outline-offset: -3px !important;
+}

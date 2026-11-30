@@ -58,6 +58,8 @@ for (const r of document.querySelectorAll('input[name=mode]')) {
 
 chrome.storage.local.get({ debug: true }).then((v) => { $('debug').checked = v.debug !== false; });
 $('debug').addEventListener('change', (e) => chrome.storage.local.set({ debug: e.target.checked }));
+chrome.storage.local.get({ markApproved: true }).then((v) => { $('mark').checked = v.markApproved !== false; });
+$('mark').addEventListener('change', (e) => chrome.storage.local.set({ markApproved: e.target.checked }));
 
 $('version').textContent = chrome.runtime.getManifest().version;
 refresh();

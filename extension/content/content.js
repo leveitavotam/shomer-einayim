@@ -38,6 +38,11 @@ object {
   border-image-source: none !important;
   list-style-image: none !important;
 }
+html[data-shomer-mark] img[data-shomer-ok]:not([data-shomer-ph]),
+html[data-shomer-mark] input[data-shomer-ok]:not([data-shomer-ph]) {
+  outline: 3px solid #22a06b !important;
+  outline-offset: -3px !important;
+}
 `;
 
   /** @type {WeakMap<Element, {pinned: string|null, kind: string}>} */
@@ -171,9 +176,22 @@ object {
 
   // מצב אבחון: סיבת החסימה כתובה על התמונה החלופית עצמה (ברירת מחדל: פעיל בשלב הבדיקות)
   let debugMode = true;
+  // מסגרת ירוקה סביב תמונות שאושרו (ברירת מחדל: פעיל בשלב הבדיקות)
+  function setMark(on) {
+    const root = document.documentElement;
+    if (!root) return;
+    if (on) root.setAttribute('data-shomer-mark', '');
+    else root.removeAttribute('data-shomer-mark');
+  }
   try {
-    chrome.storage.local.get({ debug: true }).then((v) => { debugMode = v.debug !== false; }, () => {});
-    chrome.storage.onChanged.addListener((ch) => { if (ch.debug) debugMode = ch.debug.newValue !== false; });
+    chrome.storage.local.get({ debug: true, markApproved: true }).then((v) => {
+      debugMode = v.debug !== false;
+      setMark(v.markApproved !== false);
+    }, () => {});
+    chrome.storage.onChanged.addListener((ch) => {
+      if (ch.debug) debugMode = ch.debug.newValue !== false;
+      if (ch.markApproved) setMark(ch.markApproved.newValue !== false);
+    });
   } catch (_) { /* ignore */ }
 
   const pendingUrl = new WeakMap();
@@ -290,6 +308,8 @@ object {
     img.removeAttribute('srcset');
     img.removeAttribute('sizes');
     img.setAttribute('src', src);
+    if (kind === 'img') img.removeAttribute('data-shomer-ph');
+    else img.setAttribute('data-shomer-ph', '');
     if (kind === 'img' && img.hasAttribute('data-shomer-title')) {
       img.removeAttribute('title');
       img.removeAttribute('data-shomer-title');

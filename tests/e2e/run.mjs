@@ -90,6 +90,7 @@ try {
           : src.startsWith('data:image/') ? 'image' : 'original',
         note: (svg.match(/font-weight="600" fill="#b42318">([^<]*)</) || [])[1] || '',
         title: el.getAttribute('title') || '',
+        outline: getComputedStyle(el).outlineStyle,
         opacity: getComputedStyle(el).opacity
       };
     };
@@ -102,8 +103,8 @@ try {
   });
 
   const expect = {
-    ok: { kind: 'image', ok: true },
-    person: { kind: 'blocked', note: /דמות אדם/ },
+    ok: { kind: 'image', ok: true, outline: 'solid' },
+    person: { kind: 'blocked', note: /דמות אדם/, outline: 'none' },
     face: { kind: 'blocked', note: /פנים/ },
     low: { kind: 'blocked', note: /דמות אדם \(ודאות 20%\)/ },
     anim: { kind: 'blocked', note: /מונפשת/ },
@@ -120,7 +121,7 @@ try {
     blob: { kind: 'image', ok: true },
     titled: { kind: 'blocked', title: /^כותרת מקורית$/ },
     sh: { kind: 'blocked' },
-    far: { kind: 'pending' },
+    far: { kind: 'pending', outline: 'none' },
     bg: { bg: 'none' },
     vid: { opacity: '0' }
   };
