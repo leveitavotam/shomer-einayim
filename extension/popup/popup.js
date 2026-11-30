@@ -30,7 +30,9 @@ async function refresh() {
     sg.textContent = s.searchSuggestions.off ? 'כבויות' : 'פעילות!';
     sg.className = s.searchSuggestions.off ? 'ok' : 'bad';
   }
-  $('delegate').textContent = s.delegate === 'GPU' ? 'כרטיס מסך (GPU)' : s.delegate === 'CPU' ? 'מעבד (CPU)' : '–';
+  const bench = (s.benchGpuMs != null || s.benchCpuMs != null)
+    ? ` (מדידה: GPU ${s.benchGpuMs ?? '–'} · CPU ${s.benchCpuMs ?? '–'} מ"ש)` : '';
+  $('delegate').textContent = (s.delegate === 'GPU' ? 'כרטיס מסך (GPU)' : s.delegate === 'CPU' ? 'מעבד (CPU)' : '–') + bench;
   $('avg').textContent = s.timed ? Math.round(s.totalMs / s.timed) + ' מ"ש לתמונה' : '–';
   const LABELS = {
     person: 'דמות אדם', face: 'פנים', animated: 'מונפשת', fetch: 'שגיאת הורדה',

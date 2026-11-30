@@ -51,16 +51,30 @@ const ready = (async () => {
       });
       return [obj, face];
     };
-    // כרטיס מסך (GPU) מהיר פי כמה; אם לא עובד – מעבד (CPU)
+    // בוחרים את המהיר מבין כרטיס מסך (GPU) למעבד (CPU) לפי מדידה בפועל:
+    // יש מחשבים (ושרתי בדיקה) שבהם ה-GPU הוא אמולציה איטית בהרבה מה-CPU.
+    let gpu = null;
     try {
-      [objectDetector, faceDetector] = await create('GPU');
-      selfTest();
-      state.delegate = 'GPU';
+      gpu = await create('GPU');
+      state.benchGpuMs = benchmark(gpu);
     } catch (e) {
-      console.warn('[shomer-einayim] GPU delegate failed, falling back to CPU', e);
-      [objectDetector, faceDetector] = await create('CPU');
-      state.delegate = 'CPU';
+      console.warn('[shomer-einayim] GPU delegate failed', e);
+      gpu = null;
     }
+    let cpu = null;
+    try {
+      cpu = await create('CPU');
+      state.benchCpuMs = benchmark(cpu);
+    } catch (e) {
+      console.warn('[shomer-einayim] CPU delegate failed', e);
+      cpu = null;
+    }
+    const useGpu = gpu && (!cpu || state.benchGpuMs <= state.benchCpuMs);
+    const [chosen, other] = useGpu ? [gpu, cpu] : [cpu, gpu];
+    if (!chosen) throw new Error('no delegate works');
+    [objectDetector, faceDetector] = chosen;
+    state.delegate = useGpu ? 'GPU' : 'CPU';
+    if (other) for (const d of other) { try { d.close(); } catch (_) { /* ignore */ } }
     state.modelReady = true;
   } catch (e) {
     state.error = 'טעינת המודלים נכשלה: ' + (e && e.message ? e.message : String(e));
@@ -68,14 +82,20 @@ const ready = (async () => {
   }
 })();
 
-// בדיקה עצמית קצרה אחרי יצירת המודלים: מוודא שהרצה עובדת (למשל על GPU) לפני שסומכים עליה.
-function selfTest() {
+// מדידה: זמן ממוצע (מ"ש) של בדיקה אחת בשני המודלים, על תמונה בגודל טיפוסי.
+// זורק שגיאה אם ההרצה לא עובדת – כך מוודאים שהמעבד שנבחר באמת פועל.
+function benchmark([obj, face]) {
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 64;
+  c.width = 480; c.height = 360;
   const g = c.getContext('2d');
-  g.fillStyle = '#888'; g.fillRect(0, 0, 64, 64);
-  objectDetector.detect(c);
-  faceDetector.detect(c);
+  for (let i = 0; i < 24; i++) {                // רעש צבעוני, לא משטח אחיד
+    g.fillStyle = `hsl(${i * 37 % 360} 50% ${30 + (i * 13) % 50}%)`;
+    g.fillRect((i * 53) % 480, (i * 31) % 360, 120, 90);
+  }
+  obj.detect(c); face.detect(c);                // חימום (קומפילציה ראשונה)
+  const t0 = performance.now();
+  for (let i = 0; i < 3; i++) { obj.detect(c); face.detect(c); }
+  return Math.round((performance.now() - t0) / 3);
 }
 
 // ------------------------------------------------------------------ מטמון
@@ -118,7 +138,27 @@ function blocked(reason) {
   return { ok: false, reason };
 }
 
-async function fetchBytes(url) {
+// הגבלת הורדות במקביל: כך זמן ההמתנה בתור לא נספר בתוך זמן ההורדה (timeout).
+const MAX_FETCHES = 6;
+let activeFetches = 0;
+const fetchWaiters = [];
+async function withFetchSlot(fn) {
+  if (activeFetches >= MAX_FETCHES) await new Promise((r) => fetchWaiters.push(r));
+  activeFetches++;
+  try {
+    return await fn();
+  } finally {
+    activeFetches--;
+    const next = fetchWaiters.shift();
+    if (next) next();
+  }
+}
+
+function fetchBytes(url) {
+  return withFetchSlot(() => fetchBytesNow(url));
+}
+
+async function fetchBytesNow(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), POLICY.fetchTimeoutMs);
   try {
@@ -213,7 +253,7 @@ async function check(url, mode, displayPx) {
   try {
     bytes = await fetchBytes(url);
   } catch (e) {
-    return blocked('fetch:' + (e && e.message ? e.message : 'error'));
+    return blocked('fetch:' + (e && e.name === 'AbortError' ? 'timeout' : (e && e.message) || 'error'));
   }
 
   const fmt = sniffFormat(bytes);

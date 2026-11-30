@@ -210,6 +210,7 @@ object {
     face: 'זוהו פנים',
     animated: 'תמונה מונפשת',
     fetch: 'לא ניתן היה להוריד את התמונה לבדיקה',
+    'fetch:timeout': 'ההורדה לבדיקה ארכה יותר מדי',
     decode: 'לא ניתן היה לפענח את התמונה',
     'unknown-format': 'סוג קובץ לא מוכר',
     'model-not-ready': 'מנוע הבדיקה לא פעיל',
@@ -220,9 +221,18 @@ object {
   function reasonText(res) {
     if (!res) return 'אין תשובה ממנוע הבדיקה';
     const key = String(res.reason || '').split(':')[0];
-    let t = REASON_TEXT[key] || ('חסום (' + key + ')');
+    let t = REASON_TEXT[res.reason] || REASON_TEXT[key] || ('חסום (' + key + ')');
     if (typeof res.score === 'number') t += ` (ודאות ${Math.round(res.score * 100)}%)`;
     return t;
+  }
+
+  const MAX_RETRIES = 2;
+  const retries = new WeakMap();
+  function isTransient(res) {
+    if (!res) return true;                                   // אין תשובה (למשל התוסף נטען מחדש)
+    const r = String(res.reason || '');
+    return r === 'fetch:timeout' || r === 'model-not-ready' || r === 'detect-error' ||
+      r === 'error' || r === 'no-response' || r.startsWith('fetch:Failed to fetch');
   }
 
   async function checkImg(img) {
@@ -252,6 +262,12 @@ object {
     if (res && res.ok === true && typeof res.dataUrl === 'string') {
       // נעיצה: מציגים בדיוק את הבייטים שנבדקו
       pin(img, res.dataUrl, 'img');
+    } else if (isTransient(res) && (retries.get(img) || 0) < MAX_RETRIES) {
+      // תקלה זמנית (עומס, מנוע שעוד עולה): נשארת "ממתינה" ומנסים שוב בעוד כמה שניות
+      const n = (retries.get(img) || 0) + 1;
+      retries.set(img, n);
+      reprocessCount.set(img, Math.max(0, (reprocessCount.get(img) || 0) - 1));
+      setTimeout(() => { if (requestTokens.get(img) === token) checkImg(img); }, 2500 * n);
     } else {
       // נחסמה (או שהבדיקה נכשלה): תמונה חלופית שלנו, באותו גודל טבעי של המקור
       let w = res && Number(res.w), h = res && Number(res.h);
