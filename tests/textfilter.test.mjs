@@ -50,3 +50,51 @@ test('merge on import unions lists without duplicates', () => {
   assert.ok(m.exceptions.includes('ביטוי חדש'));
   assert.ok(m.sites.torah.includes('example.org') && m.sites.torah.includes('sefaria.org'));
 });
+
+// D33: "מין" ו"מיני" בלי צורך בצירוף מהרשימה, לפי ההקשר
+test('ambiguous "מין"/"מיני": sexual sense is hidden without a listed phrase', () => {
+  for (const text of ['סרטון מין הופץ ברשת החברתית', 'תיירות מין בתאילנד נחשפה בתחקיר', 'שערוריית מין בכנסת',
+    'הוא נחשד בקשרי מין עם עובדת', 'פרסום תוכן מיני ברשת', 'ניצול מיני של קטינים', 'עבירות מין חמורות',
+    'הנושא: מין בתשלום ברחובות העיר', 'המורה דיברה על מין בכיתה', 'ההטרדה המינית נמשכה שנים', 'שיח על מיניות בבתי הספר']) {
+    for (const host of ['www.ynet.co.il', 'kikar.co.il', 'example.com']) {
+      const d = T.decide(text, host, C);
+      assert.equal(d.action, 'hide', `${host}: ${text}`);
+    }
+  }
+});
+
+test('ambiguous "מין"/"מיני": kind / species / heretic / gender are not hidden', () => {
+  for (const text of [
+    'המחלוקת אם כוי מין חיה הוא או מין בהמה',
+    'כוי בריה בפני עצמה, ספק מין חיה ספק מין בהמה',
+    'מין במינו לא בטיל',
+    'עירב מין בשאינו מינו',
+    'מכל מין ומין הביאו',
+    'מין זה של ציפור נדיר מאוד',
+    'חוקרים גילו מין חדש של צפרדע באמזונס',
+    'ספר תורה שכתבו מין ישרף',
+    'המין והאפיקורס אין להם חלק',
+    'כמין גם היה עשוי',
+    'בחנות יש כל מיני מוצרים',
+    'מיני מאכלים הוגשו בסעודה',
+    'בשולחן היו מיני מתיקה ופירות',
+    'נפתח מיני-מרקט חדש בשכונה',
+    'מיני מרקט בפינת הרחוב',
+    'ארבעת המינים נמכרו בשוק',
+    'שוויון ללא הבדל דת, גזע ומין',
+    'אסור להפלות על רקע מין או גיל']) {
+    const d = T.decide(text, 'www.ynet.co.il', C);
+    assert.equal(d.action, 'none', `${text} → ${JSON.stringify(d)}`);
+  }
+});
+
+test('ambiguous words: Talmud passage with "מין" stays exempt by Torah style', () => {
+  const t = 'תנן: כוי, רבי אליעזר אומר: מין הוא. אמר רב, מאי טעמא? תא שמע. עיין רש"י ותוספות, חולין דף עט ע"ב';
+  assert.notEqual(T.decide(t, 'kikar.co.il', C).action, 'hide');
+});
+
+test('ambiguous "מין": kind-sense earlier in the text does not cover a sexual use later', () => {
+  const t = 'בחנות יש כל מיני מוצרים. בנוסף, נחשף סרטון מין שצולם במקום';
+  assert.equal(T.decide(t, 'www.ynet.co.il', C).action, 'hide');
+  assert.equal(T.decide('מין זה לא נושא לשיחה בכיתה, אמרה המורה', 'example.com', C).action, 'hide');
+});

@@ -6,6 +6,10 @@
 //  2. קבוצת האתר: לימוד ← לא מסננים; חדשות כלליות ← רשימה מחמירה; אחרים ← רשימה רגילה.
 //  3. ביטוי חריג סביב המילה (למשל "האונס והמפתה") ← משוחרר.
 //  4. סגנון תורני של הקטע (ניקוד, ארמית, ראשי תיבות, מראי מקומות) ← משוחרר.
+//
+// בנוסף (D33): מילים דו-משמעיות ("מין" = יחסים / סוג / כופר) נבדקות לבד, בלי צורך בצירוף מהרשימה:
+//  לפי המילה שלפניה, המילה שאחריה ומילים קרובות מחליטים באיזו משמעות מדובר.
+//  בספק ← חוסמים (אלא אם הקטע תורני, כמו בשכבה 4).
 (() => {
   'use strict';
   if (globalThis.__shomerText) return;
@@ -47,6 +51,60 @@
   const REFS = [/\bדף\s+[א-ת]{1,3}\b/, /ע["״][אב]/, /\bפרק\s+[א-ת]{1,3}\b/, /\bמשנה\b/, /\bגמרא\b/, /\bתוספות\b/, /רש["״]י/,
     /שו["״]ע/, /רמב["״]ם/, /\bהלכה\s+[א-ת]{1,3}\b/, /\bסעיף\s+[א-ת]{1,3}\b/, /\bמסכת\b/, /חז["״]ל/];
 
+
+  // ---- מילים דו-משמעיות (D33) ----
+  // תמיד מגיע מהקוד (לא מההגדרות השמורות), כדי שעדכון של התוסף יגיע לכולם.
+  const AMBIGUOUS = [
+    {
+      cat: 'תוכן מיני',
+      forms: ['מין'],
+      // לפני המילה ← משמעות מינית בוודאות (גובר על הכול)
+      sexualPrev: ['יחסי', 'קשרי', 'עבירת', 'עבירות', 'עבריין', 'עברייני', 'עבריינית', 'פשע', 'פשעי', 'תקיפת', 'תקיפות',
+        'סרט', 'סרטי', 'סרטון', 'סרטוני', 'תיירות', 'שינוי', 'ניתוח', 'ניתוחי', 'תעשיית', 'חינוך', 'צעצוע', 'צעצועי',
+        'בובת', 'בובות', 'סחר', 'שערוריית', 'שערוריות', 'פרשיית', 'פרשיות', 'מעשה', 'מעשי', 'חנות', 'חנויות', 'אובייקט',
+        'אובייקטים', 'הטרדת', 'ניצול', 'עבדות', 'שירותי', 'מכור', 'התמכרות', 'קליפ', 'תמונות', 'מועדון', 'מועדוני'],
+      // לפני המילה ← משמעות "סוג"
+      safePrev: ['כל', 'מכל', 'בכל', 'לכל', 'וכל', 'ומכל', 'שום', 'איזה', 'איזשהו', 'אחד', 'שני', 'שלושה', 'ארבעה',
+        'חמשה', 'חמישה', 'ארבעת', 'חמשת', 'שבעת', 'עשרה', 'כמה',
+        // מין = זכר/נקבה (לא מיני): "ללא הבדל מין", "אפליה על רקע מין"
+        'הבדל', 'הבדלי', 'רקע', 'מבחינת', 'לפי'],
+      // אחרי המילה ← "סוג" או "כופר"
+      safeNext: ['במינו', 'במינה', 'בשאינו', 'שאינו', 'ממין', 'ומין', 'אחד', 'אחר', 'אחרת', 'חדש',
+        'נדיר', 'נכחד', 'מוגן', 'חיה', 'בהמה', 'עוף', 'דג', 'ציפור', 'צמח', 'ירק', 'פרי', 'עץ', 'דגן', 'תבואה',
+        'זרעים', 'קטניות', 'מאכל', 'מזון', 'בפני', 'ואפיקורס', 'אפיקורס', 'ומשומד', 'משומד', 'ומומר', 'מומר',
+        'וכופר', 'כופר', 'ועובד', 'ישרף', 'שכתב', 'שכתבו'],
+      // מילים קרובות (עד 8 מילים לכל צד) ← "סוג" או "כופר"
+      safeNear: ['כוי', 'בריה', 'בהמה', 'חיה', 'חיות', 'עוף', 'עופות', 'דגים', 'ציפור', 'ציפורים', 'כלאים', 'צמח', 'צמחים',
+        'פרי', 'פירות', 'ירקות', 'זרעים', 'אפיקורס', 'אפיקורסים', 'מינות', 'כופר', 'כופרים', 'משומד', 'מומר',
+        'צדוקי', 'צדוקים', 'עבודה זרה', 'ברכת המינים', 'המינים', 'מינים', 'מינו', 'במינו', 'למינהו', 'למינה',
+        'שאינו מינו', 'ספק', 'בעלי חיים', 'בעל חיים', 'ביולוגי', 'ביולוגית', 'זן', 'זנים', 'סוג', 'סוגים', 'חרק',
+        'חרקים', 'נכחד', 'נכחדים', 'שחיטה', 'טריפה', 'כשרות', 'ספר תורה', 'תפילין', 'מזוזה', 'טבע', 'נדיר',
+        'גזע', 'לאום', 'מוצא']
+    },
+    {
+      cat: 'תוכן מיני',
+      forms: ['מיני'],
+      // "מיני" מינית בא אחרי שם עצם ("תוכן מיני"); "מיני" = סוגי בא לפני שם עצם ("מיני מאכלים")
+      sexualPrev: ['תוכן', 'תכנים', 'ניצול', 'קשר', 'מגע', 'אופי', 'הקשר', 'פן', 'חינוך', 'פשע', 'עבירה', 'עבריין',
+        'ניסיון', 'יחס', 'דימוי', 'רמז', 'רמיזה', 'פיתוי', 'סרטון', 'סרט', 'צילום', 'צילומי', 'אקט', 'מעשה', 'גירוי',
+        'סחר', 'שירות', 'הרגל', 'תפקוד', 'משיכה', 'זיהוי', 'דחף', 'יצר', 'מימד', 'ממד', 'אופן', 'בריון', 'טורף', 'מניע'],
+      // בלי מילת תוכן לפני ← "סוגי". מילות יחס, מספרים וכו':
+      safePrev: ['כל', 'מכל', 'בכל', 'לכל', 'וכל', 'ומכל', 'שאר', 'ושאר', 'משאר', 'בשאר', 'לשאר', 'שני', 'שלושה',
+        'ארבעה', 'ארבעת', 'חמשת', 'שבעת', 'עשרה', 'של', 'עם', 'על', 'אל', 'את', 'מן', 'בין', 'כמו', 'לפני', 'אחרי',
+        'ועוד', 'גם', 'רק', 'אף', 'הרבה', 'מעט', 'יש', 'אין', 'או', 'וכן', 'כגון', 'כמה', 'הם', 'היו', 'הוא', 'היא',
+        'הן', 'אלו', 'אלה', 'ואלו', 'עוד', 'מגוון', 'במגוון', 'שלל', 'ממיני', 'ומיני', 'מבחר', 'אוסף'],
+      // אחרי המילה ← השאלה "מיני" (מיני-מרקט וכו')
+      safeNext: ['מרקט', 'מרקטים', 'בר', 'ואן', 'בוס', 'גולף', 'דיסק', 'מאוס', 'סדרה', 'מלון', 'ליג', 'פיצה', 'פיצות',
+        'מתיקה', 'מזון', 'מזונות', 'תרגימא', 'מאפה', 'מאפים', 'קופר', 'בייבי', 'מחשב', 'קומפקט'],
+      safeNear: [],
+      // אחרי "מיני" בא שם עצם ברבים ("מיני מאכלים", "מיני דגים") ← "סוגי"
+      safeNextPlural: true,
+      // בלי מילה לפני (תחילת משפט) ← "סוגי" ("מיני מאכלים הוגשו")
+      safeAtStart: true
+    },
+    { cat: 'תוכן מיני', forms: ['מינית', 'מיניות', 'מיניים'] }
+  ];
+
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
   /** מילה עברית "שלמה": אות עברית אסורה לפני ואחרי (מלבד התחילית) */
@@ -66,6 +124,12 @@
         if (clean.length) lists[level].push({ cat, re: new RegExp(clean.map(formRegex).join('|'), 'u') });
       }
     }
+    const ambiguous = AMBIGUOUS.map((a) => ({
+      ...a,
+      re: new RegExp(`(?<![${HEB}])(${PREFIX})(${a.forms.map(escapeRe).join('|')})(?![${HEB}])`, 'gu'),
+      sexualPrev: new Set(a.sexualPrev || []), safePrev: new Set(a.safePrev || []), safeNext: new Set(a.safeNext || []),
+      safeNear: (a.safeNear || []).length ? new RegExp(a.safeNear.map(formRegex).join('|'), 'u') : null
+    }));
     const exc = (s.exceptions || []).map((e) => String(e).trim()).filter(Boolean);
     return {
       settings: s,
@@ -74,7 +138,9 @@
       sites: s.sites || DEFAULTS.sites,
       torahThreshold: s.torahThreshold || DEFAULTS.torahThreshold,
       // מסנן מהיר: אם אף מילה לא מופיעה – לא צריך שום בדיקה נוספת
-      any: new RegExp([...lists.regular, ...lists.strict].map((l) => l.re.source).join('|') || '(?!)', 'u')
+      ambiguous,
+      any: new RegExp([...lists.regular, ...lists.strict].map((l) => l.re.source)
+        .concat(ambiguous.map((a) => a.re.source)).join('|') || '(?!)', 'u')
     };
   }
 
@@ -100,6 +166,59 @@
     return score;
   }
 
+
+  const WORD_RE = new RegExp(`[${HEB}]+(?:["״'׳][${HEB}]+)?`, 'gu');
+  const stripPrefix = (w) => w.replace(/^[ובכלמשה]{1,2}(?=[א-ת]{3,})/u, '');
+
+  /** המילה לפני / אחרי מקום בטקסט (אותו משפט בלבד) */
+  function neighbor(text, idx, dir) {
+    if (dir < 0) {
+      const before = text.slice(Math.max(0, idx - 60), idx);
+      if (/[.!?:;\n]\s*$/.test(before) || !before.trim()) return null;
+      const m = before.match(new RegExp(`([${HEB}]+)[^${HEB}.!?:;\\n]*$`, 'u'));
+      return m ? m[1] : null;
+    }
+    const after = text.slice(idx, idx + 60);
+    if (/^\s*[.!?:;\n]/.test(after)) return null;
+    const m = after.match(new RegExp(`^[^${HEB}.!?:;\\n]*?([${HEB}]+)`, 'u'));
+    return m ? m[1] : null;
+  }
+
+  /**
+   * מילה דו-משמעית: מחזיר את ההתאמה הראשונה במשמעות מינית, או null.
+   * @returns {{cat, term, index, level, sense}|null} ו-safe: מספר ההופעות שנמצאו במשמעות אחרת
+   */
+  function ambiguousHit(text, c) {
+    let safe = null;
+    for (const a of c.ambiguous) {
+      a.re.lastIndex = 0;
+      let m;
+      while ((m = a.re.exec(text))) {
+        const term = m[0], index = m.index, prefix = m[1], end = index + term.length;
+        const hit = { cat: a.cat, term, index, level: 'regular' };
+        if (!a.safePrev.size && !a.safeNext.size && !a.safeNear) return { ...hit, sense: 'always' };
+        const prev = neighbor(text, index, -1);
+        const next = neighbor(text, end, 1);
+        if (/^-/.test(text.slice(end, end + 1))) { safe = safe || { term, why: 'hyphen' }; continue; }  // מיני-מרקט
+        if (prev && a.sexualPrev.has(stripPrefix(prev))) return { ...hit, sense: 'prev:' + prev };
+        if (prev && a.sexualPrev.has(prev)) return { ...hit, sense: 'prev:' + prev };
+        if (prev && a.forms.includes(stripPrefix(prev)) && a.forms.includes(prev.replace(/^ו/u, ''))) { safe = safe || { term, why: 'repeat' }; continue; }  // "מין ומין"
+        if (prefix === 'כ') { safe = safe || { term, why: 'כמין' }; continue; }
+        if (prev && (a.safePrev.has(prev) || a.safePrev.has(stripPrefix(prev)))) { safe = safe || { term, why: 'prev:' + prev }; continue; }
+        if (next && (a.safeNext.has(next) || a.safeNext.has(stripPrefix(next)))) { safe = safe || { term, why: 'next:' + next }; continue; }
+        if (a.safeNextPlural && next && next.length >= 4 && /(?:ים|ות)$/u.test(next)) { safe = safe || { term, why: 'next:' + next }; continue; }
+        if (a.safeAtStart && !prev) { safe = safe || { term, why: 'start' }; continue; }
+        if (a.safeNear) {
+          const words = text.slice(Math.max(0, index - 80), end + 80);
+          const near = a.safeNear.exec(words.replace(term, ' '.repeat(term.length)));
+          if (near) { safe = safe || { term, why: 'near:' + near[0].trim() }; continue; }
+        }
+        return { ...hit, sense: 'default' };   // בספק ← משמעות מינית
+      }
+    }
+    return safe ? { safe } : null;
+  }
+
   /**
    * ההחלטה לקטע טקסט (פסקה/כרטיס/כתבה).
    * @returns {{action:'none'|'hide'|'exempt', cat?, term?, why?, group, torah?}}
@@ -117,7 +236,14 @@
       }
       if (hit) break;
     }
-    if (!hit) return { action: 'none', group };
+    let otherSense = null;
+    if (!hit) {
+      const ah = ambiguousHit(text, c);
+      if (ah && ah.safe) otherSense = ah.safe;
+      else if (ah) hit = ah;
+    }
+    // משמעות אחרת ("כל מיני", "מין במינו"): 'none' – לא נרשם ביומן, כי זה נפוץ מאוד ויציף אותו
+    if (!hit) return otherSense ? { action: 'none', why: 'other-sense', term: otherSense.term, sense: otherSense.why, group } : { action: 'none', group };
     if (group === 'torah') return { action: 'exempt', why: 'torah-site', group, ...hit };
     // ביטוי חריג שמכיל את ההתאמה (חלון של 40 תווים סביבה)
     if (c.exceptions) {
