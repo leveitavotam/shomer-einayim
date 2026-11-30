@@ -53,8 +53,9 @@ def main():
     from transformers import CLIPModel, CLIPProcessor
     model = CLIPModel.from_pretrained(a.model).eval()
     proc = CLIPProcessor.from_pretrained(a.model)
-    size = proc.image_processor.crop_size
-    size = size['height'] if isinstance(size, dict) else int(size)
+    cs = proc.image_processor.crop_size            # dict / SizeDict / int, לפי גרסת transformers
+    size = getattr(cs, 'height', None) or (cs.get('height') if hasattr(cs, 'get') else None) or (cs if isinstance(cs, int) else 224)
+    size = int(size)
     with torch.no_grad():
         tok = proc.tokenizer(POS + NEG, return_tensors='pt', padding=True)
         t = model.text_projection(model.text_model(**tok).pooler_output)
