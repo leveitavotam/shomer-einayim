@@ -61,6 +61,7 @@ jobs:
 
       - name: Python packages
         run: |
+          sudo apt-get install -y -qq libegl1 libgles2 libgl1 >/dev/null
           pip install --quiet torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install --quiet mediapipe ultralytics onnxruntime transformers pillow requests
 

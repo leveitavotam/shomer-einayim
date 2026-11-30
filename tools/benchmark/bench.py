@@ -224,16 +224,13 @@ def clip_candidates():
     for mid in ['openai/clip-vit-base-patch32', 'openai/clip-vit-base-patch16']:
         model = CLIPModel.from_pretrained(mid).eval()
         proc = CLIPProcessor.from_pretrained(mid)
-        with torch.no_grad():
-            t = model.get_text_features(**proc(text=POS + NEG, return_tensors='pt', padding=True))
-            t = t / t.norm(dim=-1, keepdim=True)
         vis_params = sum(p.numel() for p in model.vision_model.parameters()) + sum(p.numel() for p in model.visual_projection.parameters())
 
-        def score(img, display, model=model, proc=proc, t=t):
+        def score(img, display, model=model, proc=proc):
+            # מעבר מלא (טקסט + תמונה): עמיד לשינויים ב-API של get_*_features בין גרסאות transformers
             with torch.no_grad():
-                v = model.get_image_features(**proc(images=img, return_tensors='pt'))
-                v = v / v.norm(dim=-1, keepdim=True)
-                probs = (model.logit_scale.exp() * v @ t.T).softmax(-1)[0]
+                o = model(**proc(text=POS + NEG, images=img, return_tensors='pt', padding=True))
+                probs = o.logits_per_image.softmax(-1)[0]
             return {'person': float(probs[:len(POS)].sum())}
         out.append(('CLIP ' + mid.split('-')[-1], 'MIT', vis_params * 4 / 1e6, score))
     return out
