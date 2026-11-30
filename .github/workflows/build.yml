@@ -37,6 +37,7 @@ jobs:
           pip install --quiet pillow
           npx playwright-core install chromium
           npm run e2e
+          node tests/e2e/stress.mjs
 
       - name: Download models + copy MediaPipe
         run: npm run fetch-assets

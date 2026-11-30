@@ -1,0 +1,23 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"></head><body>
+<script>
+  window.__lt = 0; window.__ltMax = 0;
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) { window.__lt += e.duration; window.__ltMax = Math.max(window.__ltMax, e.duration); } }).observe({ type: 'longtask', buffered: true }); } catch (e) {}
+</script>
+<main><div id="feed"></div></main>
+<footer id="foot"></footer>
+<script>
+  const H = ['נאשם בעבירות מין נגד קטינה', 'חשד לתקיפה מינית בתל אביב', 'כל מיני מוצרים במבצע', 'השופט: הנאשם ביצע מעשים מגונים', 'מזג האוויר: גשם ברוב הארץ', 'הטרדה מינית במקום העבודה', 'סרטון מין הופץ ברשת'];
+  const feed = document.getElementById('feed');
+  function item(i) { const li = document.createElement('div'); li.className = 'card-item'; li.innerHTML = `<h3>${H[i % H.length]} ${i}</h3><p>${'פסקה ארוכה של טקסט רגיל בכתבה, עם פרטים נוספים על האירוע. '.repeat(4)}</p>`; return li; }
+  function render() { feed.textContent = ''; for (let i = 0; i < 1500; i++) feed.appendChild(item(i)); }
+  render();
+  // "React": כל שינוי מבנה שלא שלנו ← בונה מחדש את כל הרשימה (עד 30 פעמים)
+  let renders = 0;
+  new MutationObserver((m) => {
+    if (renders >= 30) return;
+    if (m.some((x) => [...x.addedNodes].some((n) => n.nodeType === 1 && n.hasAttribute && n.hasAttribute('data-shomer-text-ph')))) { renders++; render(); }
+  }).observe(feed, { childList: true });
+  window.__renders = () => renders;
+  // הרבה טקסט שאינו כתבה
+  document.getElementById('foot').textContent = 'קישורים '.repeat(20000);
+</script></body></html>

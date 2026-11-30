@@ -53,11 +53,19 @@
     }
     let best = el.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,td,dd,figcaption') || el;
     for (let n = best, i = 0; n && n !== document.body && n !== document.documentElement && i < 8; n = n.parentElement, i++) {
-      if ((n.textContent || '').length > 4000) break;
+      if (textLenOver(n, 4000)) break;
       best = n;
       if (n !== el && n.matches(CARD)) return n;
     }
     return best;
+  }
+
+  // האם יש באלמנט יותר מ-limit תווי טקסט? עוצר מוקדם (textContent של אב גדול עולה מאות אלפי תווים בכל קריאה)
+  function textLenOver(el, limit) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let len = 0, n;
+    while ((n = w.nextNode())) { len += n.nodeValue.length; if (len > limit) return true; }
+    return false;
   }
 
   // טקסט של מכולה, עם רווח בין חלקים (textContent מדביק כותרת ופסקה: "המפתהמשנה")
@@ -73,10 +81,9 @@
   }
 
   // ---------------------------------------------------------------- ההודעה במקום הכתבה
-  function placeholder(d, container) {
+  function placeholder(d, container, r) {
     const ph = document.createElement('div');
     ph.setAttribute(PH, '');
-    const r = container.getBoundingClientRect();
     const h = Math.min(Math.max(r.height || 0, 48), 240);
     const w = r.width > 40 ? `width:${Math.round(r.width)}px;max-width:100%;` : '';
     ph.style.cssText = `display:block;box-sizing:border-box;${w}min-height:${Math.round(h)}px;margin:4px 0;`;
@@ -119,11 +126,33 @@
     } catch (_) { /* ignore */ }
   }
 
-  function hide(container, d) {
-    if (container.hasAttribute(HIDDEN)) return;
-    const ph = placeholder(d, container);
-    container.parentNode && container.parentNode.insertBefore(ph, container);
-    container.setAttribute(HIDDEN, '');
+  // הגנה מלולאה: אתרים (React וכו') שבונים מחדש רכיב שהוספנו לידו הודעה, שוב ושוב.
+  // אחרי 3 פעמים לאותו טקסט, או אחרי 300 הודעות בדף – מסתירים בלי להוסיף הודעה (רק התכונה; עדיין מוסתר).
+  const hideCounts = new Map();
+  let placeholders = 0;
+  // קודם אוספים, ואז מודדים את כולם יחד ורק אחר כך משנים את הדף: מדידה אחרי כל שינוי מכריחה את הדפדפן
+  // לחשב מחדש את כל הפריסה (בדף גדול: מאות פעמים ← קיפאון)
+  let toHide = [];
+  let toHideSet = new Set();
+  function hide(container, d, text) {
+    if (container.hasAttribute(HIDDEN) || toHideSet.has(container)) return;
+    toHideSet.add(container);
+    toHide.push({ container, d, text });
+  }
+  function flushHides() {
+    const list = toHide; toHide = []; toHideSet = new Set();
+    const rects = list.map((x) => x.container.getBoundingClientRect());   // קריאות בלבד ← חישוב פריסה אחד
+    list.forEach(({ container, d, text }, i) => {
+      if (container.hasAttribute(HIDDEN)) return;
+      const key = (text || '').slice(0, 200);
+      const n = (hideCounts.get(key) || 0) + 1;
+      if (hideCounts.size < 5000) hideCounts.set(key, n);
+      if (n <= 3 && placeholders < 300 && container.parentNode) {
+        container.parentNode.insertBefore(placeholder(d, container, rects[i]), container);
+        placeholders++;
+      }
+      container.setAttribute(HIDDEN, '');
+    });
   }
 
   // ---------------------------------------------------------------- סריקה
@@ -132,33 +161,68 @@
     return !el || !!el.closest(`[${PH}],[${HIDDEN}]`);
   }
 
+  // מכולה שכבר נבדקה עם אותו טקסט – לא בודקים שוב (בכתבה יש עשרות צמתי טקסט עם אותה מכולה)
+  const decided = new WeakMap();
+
   function checkTextNode(tn) {
     const p = tn.parentElement;
     if (!p || SKIP_TAGS.has(p.tagName) || inOurUi(tn)) return;
     const txt = tn.nodeValue;
     if (!txt || txt.length < 3 || !compiled.any.test(txt)) return;   // מסלול מהיר
     const container = containerFor(p);
-    const d = T.decide(textOf(container), host, compiled);
+    const text = textOf(container);
+    if (decided.get(container) === text) return;
+    decided.set(container, text);
+    const d = T.decide(text, host, compiled);
     if (d.action === 'none') return;
     logDecision(d, container);
-    if (d.action === 'hide') hide(container, d);
+    if (d.action === 'hide') hide(container, d, text);
   }
 
+  // תור עם תקציב זמן: לא חוסמים את הדף. עד ~20 מ"ש ברצף, והשאר בהמשך (בלי לקפוא בדפים גדולים)
+  let queue = [];
+  let qTimer = null;
+  const BUDGET_MS = 20;
+  function enqueue(node) { queue.push(node); }
+  function drain() {
+    qTimer = null;
+    const t0 = performance.now();
+    while (queue.length) {
+      const root = queue.shift();
+      if (!enabled || !root || !root.isConnected) continue;
+      if (root.nodeType === 3) checkTextNode(root);
+      else if (root.nodeType === 1 || root.nodeType === 9 || root.nodeType === 11) {
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let n;
+        while ((n = w.nextNode())) {
+          checkTextNode(n);
+          if (performance.now() - t0 > BUDGET_MS) {
+            // ממשיכים מהצומת הבא בפעם הבאה: מכניסים את שאר הצמתים של העץ הזה לראש התור
+            const rest = [];
+            while ((n = w.nextNode())) rest.push(n);
+            queue = rest.concat(queue);
+            break;
+          }
+        }
+      }
+      if (performance.now() - t0 > BUDGET_MS) break;
+    }
+    if (toHide.length) flushHides();
+    if (queue.length && !qTimer) qTimer = setTimeout(drain, 0);
+  }
   function scan(root) {
     if (!enabled || !root) return;
-    if (root.nodeType === 3) { checkTextNode(root); return; }
-    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let n;
-    while ((n = w.nextNode())) checkTextNode(n);
+    enqueue(root);
+    drain();
   }
 
   const observer = new MutationObserver((muts) => {
     if (!enabled) return;
     for (const m of muts) {
-      if (m.type === 'characterData') checkTextNode(m.target);
-      else for (const n of m.addedNodes) scan(n);
+      if (m.type === 'characterData') enqueue(m.target);
+      else for (const n of m.addedNodes) enqueue(n);
     }
+    drain();
   });
 
   function start() {
