@@ -38,3 +38,8 @@ html[data-shomer-mark] input[data-shomer-ok]:not([data-shomer-ph]) {
   outline: 3px solid #22a06b !important;
   outline-offset: -3px !important;
 }
+
+/* סינון טקסט: כתבה שהוסתרה (ההודעה מוצגת לפניה) */
+[data-shomer-text-hidden] {
+  display: none !important;
+}

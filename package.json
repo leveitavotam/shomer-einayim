@@ -1,6 +1,6 @@
 {
   "name": "shomer-einayim",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Chrome extension: hides all images and shows only images verified on-device to contain no people.",
   "type": "module",

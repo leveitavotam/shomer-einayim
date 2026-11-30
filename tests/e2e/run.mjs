@@ -8,6 +8,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, ex
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,7 +45,9 @@ execFileSync('python3', [path.join(here, 'make-fixtures.py'), fixtures], { stdio
 const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8' };
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const file = p === '/' ? path.join(here, 'page.html') : path.join(fixtures, path.basename(p));
+  const file = p === '/' ? path.join(here, 'page.html')
+    : p === '/news.html' ? path.join(here, 'news.html')
+    : path.join(fixtures, path.basename(p));
   if (!existsSync(file)) { res.writeHead(404); res.end('nope'); return; }
   res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
   res.end(readFileSync(file));
@@ -149,6 +152,49 @@ try {
   });
   if (status.suggest !== false) { failures++; console.log('✗ searchSuggestEnabled', JSON.stringify(status)); }
   else console.log('✓ searchSuggestEnabled=false');
+
+  // ---------------- סינון טקסט (D29/D30)
+  // 127.0.0.1 מוגדר כ"חדשות כלליות" כדי לבדוק גם את הרשימה המחמירה
+  const vmctx = vm.createContext({});
+  vm.runInContext(readFileSync(path.join(root, 'extension/content/textfilter-lib.js'), 'utf8'), vmctx);
+  const tset = JSON.parse(JSON.stringify(vmctx.__shomerText.DEFAULTS));
+  tset.sites.general.push('127.0.0.1');
+  await sw.evaluate(async (s) => { await chrome.storage.local.set({ textFilter: s, textReports: [], textLog: [] }); }, tset);
+  const news = await ctx.newPage();
+  await news.goto(base + 'news.html');
+  await news.waitForTimeout(2500);
+  const tstate = await news.evaluate(() => {
+    const out = {};
+    for (const id of ['a-crime', 'a-mishna', 'a-halacha', 'a-strict', 'a-ok', 'li-crime', 'li-ok', 'a-late']) {
+      const el = document.getElementById(id);
+      out[id] = el ? (el.hasAttribute('data-shomer-text-hidden') ? 'hidden' : 'shown') : 'missing';
+    }
+    out.placeholders = document.querySelectorAll('[data-shomer-text-ph]').length;
+    return out;
+  });
+  const texp = { 'a-crime': 'hidden', 'a-mishna': 'shown', 'a-halacha': 'shown', 'a-strict': 'hidden', 'a-ok': 'shown',
+    'li-crime': 'hidden', 'li-ok': 'shown', 'a-late': 'hidden' };
+  for (const [id, want] of Object.entries(texp)) {
+    if (tstate[id] !== want) { failures++; console.log(`✗ text ${id}: expected ${want}, got ${tstate[id]}`); }
+    else console.log(`✓ text ${id} ${want}`);
+  }
+  if (tstate.placeholders !== 4) { failures++; console.log('✗ text placeholders', tstate.placeholders); } else console.log('✓ text placeholders 4');
+  if (shot) await news.screenshot({ path: shot.replace(/\.png$/, '-news.png') });
+
+  // כפתור "דווח" ← דיווח נשמר ← מופיע בדף ההגדרות
+  await news.evaluate(() => document.querySelector('[data-shomer-text-ph]').shadowRoot.querySelector('button').click());
+  await news.waitForTimeout(500);
+  const reps = await sw.evaluate(async () => (await chrome.storage.local.get({ textReports: [] })).textReports);
+  if (reps.length !== 1 || reps[0].status !== 'pending') { failures++; console.log('✗ text report', JSON.stringify(reps)); } else console.log('✓ text report saved');
+  const extId = new URL(sw.url()).host;
+  const opt = await ctx.newPage();
+  await opt.goto(`chrome-extension://${extId}/options/options.html`);
+  await opt.waitForTimeout(800);
+  const optText = await opt.evaluate(() => document.getElementById('reports').textContent);
+  if (!optText.includes('נעצר חשוד')) { failures++; console.log('✗ options shows report'); } else console.log('✓ options shows report');
+  const logLen = await sw.evaluate(async () => (await chrome.storage.local.get({ textLog: [] })).textLog.length);
+  if (logLen < 4) { failures++; console.log('✗ text log', logLen); } else console.log(`✓ text log (${logLen} entries, incl. exempt)`);
+  if (shot) await opt.screenshot({ path: shot.replace(/\.png$/, '-options.png'), fullPage: true });
 
   // יומן ההחלטות (משמש את בודק האתרים)
   const log = await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'log' }));

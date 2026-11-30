@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>שומר עיניים – הגדרות סינון טקסט</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <h1>שומר עיניים – סינון טקסט</h1>
+
+  <section class="card">
+    <label class="opt"><input type="checkbox" id="enabled"> <b>סינון טקסט פעיל</b></label>
+    <p class="note">כתבה שמכילה מילה מהרשימה מוסתרת כולה. באתרי לימוד לא מסננים. באתרי חדשות כלליות משתמשים גם ברשימה המחמירה. ביטוי חריג או קטע בסגנון תורני משוחררים.</p>
+  </section>
+
+  <section class="card">
+    <h2>קבוצות אתרים <span class="note">(כתובת בכל שורה, למשל ynet.co.il)</span></h2>
+    <div class="grid3">
+      <label>אתרי לימוד (בלי סינון)<textarea id="site-torah"></textarea></label>
+      <label>חדשות חרדיות (רגיל)<textarea id="site-haredi"></textarea></label>
+      <label>חדשות כלליות (מחמיר)<textarea id="site-general"></textarea></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>מילים <span class="note">(בכל שורה: <code>נושא: צורה, צורה, ...</code>. התחיליות ו/ה/ב/ל/מ/ש/כ מזוהות לבד)</span></h2>
+    <div class="grid2">
+      <label>רשימה רגילה (כל האתרים)<textarea id="words-regular" class="tall"></textarea></label>
+      <label>רשימה מחמירה (רק חדשות כלליות)<textarea id="words-strict" class="tall"></textarea></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>ביטויים חריגים <span class="note">(ביטוי בכל שורה; מילה מהרשימה שמופיעה בתוך ביטוי כזה לא תחסם)</span></h2>
+    <textarea id="exceptions"></textarea>
+  </section>
+
+  <div class="actions">
+    <button id="save" class="primary">שמירה</button>
+    <button id="reset">החזרה לברירת המחדל</button>
+    <span id="saved" class="ok"></span>
+  </div>
+
+  <section class="card">
+    <h2>דיווחים על חסימה שגויה <span id="rep-count" class="note"></span></h2>
+    <p class="note">"אישור" מוסיף ביטוי לרשימת החריגים (אפשר לערוך אותו לפני האישור). "דחייה" משאירה את החסימה. עד שמאשרים, התוכן נשאר מוסתר.</p>
+    <div id="reports"></div>
+  </section>
+
+  <section class="card">
+    <h2>ייצוא וייבוא</h2>
+    <p class="note">הקובץ כולל: את הרשימות, את הדיווחים, ו<b>יומן החלטות</b> (מה הוסתר, ומה שוחרר ולמה), עם קטעי טקסט קצרים וכתובות. הכול נשמר רק במחשב הזה עד שמייצאים. ייבוא <b>מוסיף</b> לרשימות הקיימות ולא מוחק.</p>
+    <div class="actions">
+      <button id="export" class="primary">ייצוא לקובץ</button>
+      <label class="filebtn">ייבוא מקובץ<input type="file" id="import" accept="application/json,.json" hidden></label>
+      <button id="clear-log">ניקוי היומן</button>
+      <span id="log-count" class="note"></span>
+      <span id="io-msg" class="ok"></span>
+    </div>
+  </section>
+
+  <script src="../content/textfilter-lib.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

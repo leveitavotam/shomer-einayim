@@ -74,7 +74,7 @@ async function protectOpenTabs() {
     if (!tab.id || !tab.url || !/^(https?|file):/.test(tab.url)) continue;
     const target = { tabId: tab.id, allFrames: true };
     chrome.scripting.insertCSS({ target, files: ['content/hide.css'], origin: 'USER' }).catch(() => {});
-    chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/content.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/content.js', 'content/textfilter-lib.js', 'content/text.js'] }).catch(() => {});
   }
 }
 

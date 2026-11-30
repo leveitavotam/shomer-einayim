@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><title>חדשות לבדיקה</title>
+<style>body{font-family:Arial,sans-serif;margin:10px} article{border:1px solid #ccc;padding:8px;margin:6px 0;width:600px}</style></head>
+<body>
+<main>
+  <article id="a-crime"><h2>נעצר חשוד באונס של צעירה בעיר</h2><p>המשטרה עצרה אמש חשוד. החקירה נמשכת.</p></article>
+  <article id="a-mishna"><h2>לימוד היום: פרק האונס והמפתה</h2><p>משנה בכתובות, עם ביאור קצר.</p></article>
+  <article id="a-halacha"><h2>שאלה בהלכה</h2><p>אם לא עשה כן אלא באונס, פטור.</p></article>
+  <article id="a-strict"><h2>רשת זנות נחשפה בדרום</h2><p>שלושה נעצרו.</p></article>
+  <article id="a-ok"><h2>מזג האוויר: גשם בצפון</h2><p>האנסמבל הופיע אמש למרות הגשם.</p></article>
+  <ul>
+    <li id="li-crime"><a href="#x">כתב אישום בגין מעשים מגונים בקטינה</a></li>
+    <li id="li-ok"><a href="#y">מחירי הדירות עלו שוב</a></li>
+  </ul>
+</main>
+<script>
+  setTimeout(() => {
+    const a = document.createElement('article');
+    a.id = 'a-late';
+    a.innerHTML = '<h2>תלונה על תקיפה מינית בבית ספר</h2><p>פרטים נוספים בהמשך.</p>';
+    document.querySelector('main').appendChild(a);
+  }, 800);
+</script>
+</body>
+</html>

@@ -67,6 +67,9 @@ extension/
   lib/policy.js          ספים, חלוקה לאזורים, החלטה (נבדק ב-tests/)
   content/hide.css       כללי ההסתרה
   content/placeholder.js יצירת התמונה החלופית (SVG) לתמונה חסומה
+  content/textfilter-lib.js סינון טקסט: לוגיקה טהורה (מילים, אתרים, חריגים, סגנון תורני)
+  content/text.js        סינון טקסט בדף: סריקה, הסתרת כתבה, דיווח, יומן
+  options/               הגדרות סינון טקסט, דיווחים, ייצוא/ייבוא
   content/content.js     מציאת תמונות, בקשת בדיקה, נעיצה, ביטול אישור
   newtab/                דף לשונית חדשה נקי
   content/main-world.js  פתיחת Shadow DOM והודעה עליו
