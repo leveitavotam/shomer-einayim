@@ -26,7 +26,7 @@ from PIL import Image
 UA = 'ShomerEinayimBench/0.1 (https://github.com/leveitavotam/shomer-einayim)'
 
 # ------------------------------------------------------------------ חלוקה לאזורים (זהה ל-extension/lib/policy.js)
-TILE_THRESHOLD = 120
+TILE_THRESHOLD = 64
 MAX_TILES = 8
 
 
