@@ -16,7 +16,7 @@
 לא נשמרת אף תמונה: הכול בזיכרון. הפלט: bench.json + bench-summary.md (מספרים וכתובות בלבד).
 רץ ב-CI (אינטרנט + חבילות פייתון). כל מודל עטוף ב-try – כשל של מודל אחד לא עוצר את השאר.
 """
-import argparse, io, json, math, os, sys, time, traceback
+import argparse, gc, io, json, math, os, sys, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -300,6 +300,7 @@ def main():
     ap.add_argument('--models', default='extension/models')
     ap.add_argument('--out', default='bench-out')
     ap.add_argument('--max', type=int, default=0)
+    ap.add_argument('--only', default='', help='רשימה מופרדת בפסיקים: ours,mediapipe,yolo,yolox,rtdetr,clip (ריק = הכול)')
     a = ap.parse_args()
 
     items = load_items(a.commons, a.sites, a.max)
@@ -310,29 +311,37 @@ def main():
     print(json.dumps({'failed': failed, 'images': len(items), 'commons': sum(i['set'] == 'commons' for i in items),
                       'sites': sum(i['set'] == 'sites' for i in items)}))
 
-    cands, errors = [], {}
-    for loader, args in [(ours_candidates, (a.models,)), (mp_candidates, (a.models,)), (yolo_candidates, ()), (yolox_candidates, (a.models,)),
-                         (rtdetr_candidates, ()), (clip_candidates, ())]:
+    only = [x.strip() for x in a.only.split(',') if x.strip()]
+    loaders = [('ours', ours_candidates, (a.models,)), ('mediapipe', mp_candidates, (a.models,)), ('yolo', yolo_candidates, ()),
+               ('yolox', yolox_candidates, (a.models,)), ('rtdetr', rtdetr_candidates, ()), ('clip', clip_candidates, ())]
+    for r in items:
+        r['scores'] = {}
+    # טוענים כל משפחת מודלים בנפרד, מריצים ומשחררים, כדי לא להחזיק את כולם בזיכרון יחד
+    # (ריצה שבה כולם נטענו יחד הפילה את המכונה של GitHub).
+    cands, errors, timing = [], {}, {}
+    for key, loader, args in loaders:
+        if only and key not in only:
+            continue
         try:
-            cands += loader(*args)
+            group = loader(*args)
         except Exception as e:  # noqa
             errors[loader.__name__] = repr(e)[:200]
             traceback.print_exc(limit=1)
-
-    for r in items:
-        r['scores'] = {}
-    timing = {}
-    for name, lic, size, fn in cands:
-        t0 = time.time()
-        n = 0
-        for r in items:
-            try:
-                r['scores'][name] = fn(r['img'], r['display'])
-                n += 1
-            except Exception as e:  # noqa
-                errors.setdefault(name, repr(e)[:200])
-        timing[name] = (time.time() - t0) * 1000 / max(1, n)
-        print(json.dumps({'model': name, 'ms': round(timing[name])}))
+            continue
+        for name, lic, size, fn in group:
+            t0 = time.time()
+            n = 0
+            for r in items:
+                try:
+                    r['scores'][name] = fn(r['img'], r['display'])
+                    n += 1
+                except Exception as e:  # noqa
+                    errors.setdefault(name, repr(e)[:200])
+            timing[name] = (time.time() - t0) * 1000 / max(1, n)
+            print(json.dumps({'model': name, 'ms': round(timing[name])}), flush=True)
+            cands.append((name, lic, size, None))
+        del group
+        gc.collect()
 
     # שילובים (התוסף + CLIP וכו') מחושבים בניתוח, מתוך הציונים שב-bench.json
     report = []

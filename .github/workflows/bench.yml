@@ -17,6 +17,10 @@ on:
         description: 'ענף במאגר הפרטי עם המודל שלנו (ONNX)'
         required: false
         default: 'model-v0'
+      only:
+        description: 'אילו מודלים (ours,mediapipe,yolo,yolox,rtdetr,clip; ריק = הכול)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -90,7 +94,8 @@ jobs:
         working-directory: src
         env:
           MAX: ${{ inputs.max }}
-        run: python tools/benchmark/bench.py --commons=../evalset --sites=../site-results --models=extension/models --out=../out --max="$MAX"
+          ONLY: ${{ inputs.only }}
+        run: python tools/benchmark/bench.py --commons=../evalset --sites=../site-results --models=extension/models --out=../out --max="$MAX" --only="$ONLY"
 
       - name: Push results to private repo (branch bench, force)
         if: always()
