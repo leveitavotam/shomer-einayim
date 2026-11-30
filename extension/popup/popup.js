@@ -54,6 +54,9 @@ for (const r of document.querySelectorAll('input[name=mode]')) {
   });
 }
 
+chrome.storage.local.get({ debug: true }).then((v) => { $('debug').checked = v.debug !== false; });
+$('debug').addEventListener('change', (e) => chrome.storage.local.set({ debug: e.target.checked }));
+
 $('version').textContent = chrome.runtime.getManifest().version;
 refresh();
 setInterval(refresh, 2000);

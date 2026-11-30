@@ -24,7 +24,8 @@
   - `npm test`: בדיקות יחידה ל-`extension/lib/*`
   - `node scripts/check.mjs --no-assets`: שלמות ה-manifest
   - `node --check <file>`: תחביר
-- את התוסף עצמו אי אפשר להריץ בסביבת הסוכן. בעל הפרויקט מתקין מה-Artifact של Actions (ראו README) ומדווח. רשימת הבדיקות: `docs/TESTING.md`.
+- **בדיקה מקצה לקצה** (`tests/e2e/`): טוענת את התוסף בכרום headless עם מודל מזויף (D22). אם בסביבה יש Chrome for Testing ו-playwright-core (למשל `/opt/npm-tools/node_modules/playwright-core`), אפשר להריץ: `node tests/e2e/run.mjs --playwright=<path> --chrome=$(which google-chrome) --shot=/tmp/e2e.png`. **להריץ לפני כל push שנוגע ב-content/offscreen/background**, ולהסתכל בצילום המסך.
+- את דיוק המודלים האמיתיים אפשר לבדוק רק אצל בעל הפרויקט: הוא מתקין מה-Artifact של Actions (ראו README) ומדווח. רשימת הבדיקות: `docs/TESTING.md`.
 - אחרי push: לבדוק שהריצה ב-Actions הצליחה (`gh run list -R leveitavotam/shomer-einayim`).
 - `extension/vendor/` ו-`extension/models/` נוצרים בבנייה ולא נשמרים בגיט.
 

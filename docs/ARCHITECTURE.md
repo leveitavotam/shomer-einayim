@@ -78,6 +78,7 @@ scripts/
   check.mjs              בדיקת שלמות (--no-assets לדלג על קבצים שמורדים)
   package.mjs            zip ל-dist/
 tests/                   node:test – לא דורש דפדפן או אינטרנט
+tests/e2e/               כרום אמיתי + מודל מזויף + דף בדיקה מקומי (D22)
 .github/workflows/build.yml
 ```
 

@@ -27,6 +27,12 @@ jobs:
       - name: Install MediaPipe
         run: npm install --no-audit --no-fund
 
+      - name: End-to-end test (real Chromium, fake detector)
+        run: |
+          pip install --quiet pillow
+          npx playwright-core install chromium
+          npm run e2e
+
       - name: Download models + copy MediaPipe
         run: npm run fetch-assets
 

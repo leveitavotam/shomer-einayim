@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><title>שומר עיניים – דף בדיקה</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 10px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 10px; }
+  .grid > figure { margin: 0; width: 200px; }
+  .grid img { width: 200px; height: 150px; object-fit: cover; display: block; }
+  figcaption { font-size: 12px; }
+</style></head>
+<body>
+<div class="grid">
+  <figure><img id="ok" src="/gray.png"><figcaption>ok: אפור</figcaption></figure>
+  <figure><img id="person" src="/red.png"><figcaption>person: אדום</figcaption></figure>
+  <figure><img id="face" src="/blue.png"><figcaption>face: כחול</figcaption></figure>
+  <figure><img id="low" src="/green.png"><figcaption>low: ירוק 0.2</figcaption></figure>
+  <figure><img id="anim" src="/anim.gif"><figcaption>anim</figcaption></figure>
+  <figure><img id="srcset" srcset="/gray.png 400w, /red.png 800w" sizes="200px"><figcaption>srcset (הגדול אדום)</figcaption></figure>
+  <figure><picture id="pic"><source srcset="/red.png"><img id="picimg" src="/gray.png"></picture><figcaption>picture</figcaption></figure>
+  <figure><input type="image" id="inp" src="/gray.png" style="width:200px;height:150px"><figcaption>input image</figcaption></figure>
+  <figure><img id="tiny" src="/tiny-red.png" style="width:16px;height:16px"><figcaption>tiny</figcaption></figure>
+  <figure><img id="bigshown" src="/big-small-red.png" style="width:900px;height:675px;object-fit:fill"><figcaption>גדול מוצג גדול</figcaption></figure>
+  <figure><img id="bigsmall" src="/big-small-red.png?v=2"><figcaption>גדול מוצג קטן</figcaption></figure>
+  <figure><img id="missing" src="/does-not-exist.png"><figcaption>404</figcaption></figure>
+  <figure><img id="nosrc"><figcaption>בלי מקור</figcaption></figure>
+  <figure><img id="lazy" data-src="/gray.png?lazy"><figcaption>lazy</figcaption></figure>
+  <figure><img id="swap" src="/gray.png?swap"><figcaption>swap→אדום</figcaption></figure>
+  <figure><img id="blob"><figcaption>blob</figcaption></figure>
+  <figure><img id="titled" src="/red.png?t" title="כותרת מקורית"><figcaption>title</figcaption></figure>
+  <figure><div id="bg" style="width:200px;height:150px;background-image:url(/red.png)"></div><figcaption>רקע CSS</figcaption></figure>
+  <figure><div id="host"></div><figcaption>shadow</figcaption></figure>
+  <figure><video id="vid" width="200" height="150" style="background:#000"></video><figcaption>video</figcaption></figure>
+</div>
+<div style="height:6000px"></div>
+<img id="far" src="/gray.png?far" width="400" height="300">
+<script>
+  setTimeout(() => { const i = document.getElementById('lazy'); i.src = i.dataset.src; }, 800);
+  setTimeout(() => { document.getElementById('swap').src = '/red.png?swapped'; }, 2500);
+  fetch('/gray.png?blob').then((r) => r.blob()).then((b) => { document.getElementById('blob').src = URL.createObjectURL(b); });
+  const root = document.getElementById('host').attachShadow({ mode: 'closed' });
+  root.innerHTML = '<img id="sh" src="/red.png?shadow" style="width:200px;height:150px">';
+  window.__shadowImg = root.getElementById('sh');
+</script>
+</body>
+</html>

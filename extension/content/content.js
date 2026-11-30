@@ -125,8 +125,9 @@ object {
     try { return new URL(u, document.baseURI).href; } catch (_) { return null; }
   }
 
+  // סדר עדיפות: המאפיינים עצמם (שמשתנים מיד), ורק בסוף currentSrc.
+  // currentSrc מתעדכן באיחור: אחרי שהאתר מחליף src הוא עדיין מצביע על התמונה הקודמת.
   function imageUrlOf(img) {
-    if (img.currentSrc && !img.currentSrc.startsWith('data:,')) return img.currentSrc;
     const parent = img.parentElement;
     if (parent && parent.tagName === 'PICTURE') {
       for (const s of parent.querySelectorAll(':scope > source[srcset]')) {
@@ -141,6 +142,7 @@ object {
     }
     const src = img.getAttribute('src');
     if (src) return abs(src);
+    if (img.currentSrc && !img.currentSrc.startsWith('data:,')) return img.currentSrc;
     return null;
   }
 
@@ -167,7 +169,38 @@ object {
     }
   }, { rootMargin: '800px 800px' });
 
+  // מצב אבחון: סיבת החסימה כתובה על התמונה החלופית עצמה (ברירת מחדל: פעיל בשלב הבדיקות)
+  let debugMode = true;
+  try {
+    chrome.storage.local.get({ debug: true }).then((v) => { debugMode = v.debug !== false; }, () => {});
+    chrome.storage.onChanged.addListener((ch) => { if (ch.debug) debugMode = ch.debug.newValue !== false; });
+  } catch (_) { /* ignore */ }
+
+  const pendingUrl = new WeakMap();
+  const checking = new WeakSet();             // בקשת בדיקה בדרך – לא לשלוח שוב
+
+  function attrSize(img) {
+    const w = parseInt(img.getAttribute('width'), 10);
+    const h = parseInt(img.getAttribute('height'), 10);
+    return w > 0 && h > 0 ? [w, h] : [0, 0];
+  }
+
+  // כל תמונה שיש לה מקור מקבלת מיד תמונה חלופית "ממתינה לבדיקה",
+  // כך שרואים את ההבדל בין "אין כאן תמונה", "ממתינה" ו"נבדקה".
   function processImg(img) {
+    const st = approved.get(img);
+    if (!(st && st.kind === 'pending' && isStillPinned(img))) {
+      if (isStillPinned(img)) return;
+      revoke(img);
+      const url = imageUrlOf(img);
+      requestTokens.delete(img);              // תוצאה של בדיקה ישנה (למקור קודם) תתעלם
+      checking.delete(img);
+      if (!url) return;                       // אין מקור – אין מה להציג
+      pendingUrl.set(img, url);
+      const [w, h] = attrSize(img);
+      pin(img, globalThis.__shomerPlaceholder(w, h, { kind: 'pending' }), 'pending');
+    }
+    if (checking.has(img) && approved.get(img)?.kind === 'pending') return;
     if (nearViewport.has(img)) checkImg(img);
     else viewportObserver.observe(img);
   }
@@ -193,24 +226,38 @@ object {
   }
 
   async function checkImg(img) {
-    if (isStillPinned(img)) return;
-    revoke(img);
-    const url = imageUrlOf(img);
+    let url;
+    const st = approved.get(img);
+    if (isStillPinned(img)) {
+      if (st.kind !== 'pending') return;      // כבר נבדקה
+      url = pendingUrl.get(img);
+    } else {
+      revoke(img);
+      url = imageUrlOf(img);
+    }
     if (!url) return;                 // אין עדיין מקור – נחכה לשינוי
     if (!bump(img)) return;           // יותר מדי שינויים – נשאר מוסתר
     const token = {};
     requestTokens.set(img, token);
     const rect = img.getBoundingClientRect();
     const displayPx = Math.round(Math.max(rect.width, rect.height) * (globalThis.devicePixelRatio || 1));
-    const res = await verify(url, displayPx);
+    checking.add(img);
+    let res;
+    try {
+      res = await verify(url, displayPx);
+    } finally {
+      if (requestTokens.get(img) === token) checking.delete(img);
+    }
     if (requestTokens.get(img) !== token) return;   // בינתיים התמונה השתנתה
     if (res && res.ok === true && typeof res.dataUrl === 'string') {
       // נעיצה: מציגים בדיוק את הבייטים שנבדקו
       pin(img, res.dataUrl, 'img');
     } else {
       // נחסמה (או שהבדיקה נכשלה): תמונה חלופית שלנו, באותו גודל טבעי של המקור
-      const w = res && Number(res.w), h = res && Number(res.h);
-      pin(img, globalThis.__shomerPlaceholder(w, h), 'placeholder');
+      let w = res && Number(res.w), h = res && Number(res.h);
+      if (!(w > 0 && h > 0)) [w, h] = attrSize(img);
+      const note = debugMode ? reasonText(res) : '';
+      pin(img, globalThis.__shomerPlaceholder(w, h, { kind: 'blocked', note }), 'placeholder');
       // הסיבה מופיעה כשמרחפים מעל התמונה החלופית (לאבחון)
       if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
         img.setAttribute('title', 'שומר עיניים: ' + reasonText(res));
