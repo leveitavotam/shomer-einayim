@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decide, tilesFor, POLICY } from '../extension/lib/policy.js';
+import { decide, tilesFor, POLICY, displayBucket } from '../extension/lib/policy.js';
 
 test('decide: any person or face blocks', () => {
   assert.equal(decide({ persons: 0, faces: 0 }).ok, true);
@@ -30,4 +30,17 @@ test('shadow-DOM CSS in content.js matches hide.css', () => {
   const js = readFileSync(new URL('../extension/content/content.js', import.meta.url), 'utf8');
   const embedded = js.match(/const SHADOW_CSS = `([\s\S]*?)`;/)[1];
   assert.equal(strip(embedded), strip(css));
+});
+
+test('tiles depend on displayed size: big image shown small = no tiles; shown big = tiles', () => {
+  assert.equal(tilesFor(2000, 1500, 300).length, 1);
+  assert.ok(tilesFor(2000, 1500, 1200).length > 1);
+  assert.ok(tilesFor(2000, 1500, 0).length > 1, 'unknown display size must tile (safe default)');
+  assert.equal(tilesFor(500, 400, 2000).length, 1, 'small natural image never tiles');
+});
+
+test('cache bucket: only known small display is S', () => {
+  assert.equal(displayBucket(0), 'L');
+  assert.equal(displayBucket(300), 'S');
+  assert.equal(displayBucket(POLICY.tileThresholdPx + 1), 'L');
 });

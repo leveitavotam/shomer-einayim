@@ -21,10 +21,13 @@ export const POLICY = Object.freeze({
  * מחלק תמונה לאזורים חופפים לבדיקה (בנוסף לבדיקת התמונה כולה).
  * @returns {{x:number,y:number,w:number,h:number}[]}
  */
-export function tilesFor(w, h) {
+export function tilesFor(w, h, displayPx = 0) {
   const tiles = [{ x: 0, y: 0, w, h }];
   const longSide = Math.max(w, h);
-  if (longSide <= POLICY.tileThresholdPx) return tiles;
+  // הרזולוציה שבודקים בה תלויה במה שהמשתמש רואה: תמונה ענקית שמוצגת קטנה
+  // לא צריכה חלוקה, כי דמות שקטנה מכדי להתגלות בבדיקה כוללת קטנה גם על המסך.
+  const effective = displayPx > 0 ? Math.min(longSide, displayPx) : longSide;
+  if (effective <= POLICY.tileThresholdPx) return tiles;
   const n = longSide > 1600 ? 3 : 2;
   const cols = w >= h / 3 ? n : 1;
   const rows = h >= w / 3 ? n : 1;
@@ -50,7 +53,12 @@ export function tilesFor(w, h) {
  * @param {{persons:number, faces:number}} found
  */
 export function decide(found) {
-  if (found.persons > 0) return { ok: false, reason: 'person' };
-  if (found.faces > 0) return { ok: false, reason: 'face' };
+  if (found.persons > 0) return { ok: false, reason: 'person', score: found.maxPerson };
+  if (found.faces > 0) return { ok: false, reason: 'face', score: found.maxFace };
   return { ok: true, reason: 'no-person' };
+}
+
+/** האם צריך לבדוק בחלקים – משמש למפתח המטמון */
+export function displayBucket(displayPx) {
+  return displayPx > 0 && displayPx <= POLICY.tileThresholdPx ? 'S' : 'L';
 }

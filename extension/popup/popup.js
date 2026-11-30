@@ -30,6 +30,19 @@ async function refresh() {
     sg.textContent = s.searchSuggestions.off ? 'כבויות' : 'פעילות!';
     sg.className = s.searchSuggestions.off ? 'ok' : 'bad';
   }
+  $('delegate').textContent = s.delegate === 'GPU' ? 'כרטיס מסך (GPU)' : s.delegate === 'CPU' ? 'מעבד (CPU)' : '–';
+  $('avg').textContent = s.timed ? Math.round(s.totalMs / s.timed) + ' מ"ש לתמונה' : '–';
+  const LABELS = {
+    person: 'דמות אדם', face: 'פנים', animated: 'מונפשת', fetch: 'שגיאת הורדה',
+    decode: 'שגיאת פענוח', 'unknown-format': 'סוג קובץ לא מוכר', 'model-not-ready': 'מנוע לא מוכן',
+    'detect-error': 'שגיאת בדיקה', 'block-all': 'חסימה מלאה', 'bad-url': 'כתובת לא תקינה'
+  };
+  const skip = new Set(['tiny', 'no-person']);
+  const parts = Object.entries(s.reasons || {})
+    .filter(([k]) => !skip.has(k))
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `${LABELS[k] || k}: ${n}`);
+  $('reasons').textContent = parts.length ? parts.join(' · ') : '–';
   const mode = s.mode || 'filter';
   for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === mode;
 }

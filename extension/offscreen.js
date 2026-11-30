@@ -5,7 +5,7 @@
 
 import { FilesetResolver, ObjectDetector, FaceDetector } from './vendor/mediapipe/vision_bundle.mjs';
 import { sniffFormat, isAnimated } from './lib/formats.js';
-import { POLICY, tilesFor, decide } from './lib/policy.js';
+import { POLICY, tilesFor, decide, displayBucket } from './lib/policy.js';
 
 // MediaPipe כותב הודעות מידע פנימיות (למשל "OpenGL error checking is disabled")
 // שמופיעות בדף השגיאות של התוסף ומבלבלות. מסננים רק אותן.
@@ -24,7 +24,10 @@ const state = {
   checked: 0,
   approved: 0,
   blocked: 0,
-  reasons: {}
+  reasons: {},
+  delegate: null,
+  totalMs: 0,
+  timed: 0
 };
 
 let objectDetector = null;
@@ -33,24 +36,47 @@ let faceDetector = null;
 const ready = (async () => {
   try {
     const fileset = await FilesetResolver.forVisionTasks(chrome.runtime.getURL('vendor/mediapipe/wasm'));
-    objectDetector = await ObjectDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: chrome.runtime.getURL('models/object_detector.tflite'), delegate: 'CPU' },
-      runningMode: 'IMAGE',
-      scoreThreshold: POLICY.personScore,
-      maxResults: 25,
-      categoryAllowlist: ['person']
-    });
-    faceDetector = await FaceDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: chrome.runtime.getURL('models/face_detector.tflite'), delegate: 'CPU' },
-      runningMode: 'IMAGE',
-      minDetectionConfidence: POLICY.faceScore
-    });
+    const create = async (delegate) => {
+      const obj = await ObjectDetector.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: chrome.runtime.getURL('models/object_detector.tflite'), delegate },
+        runningMode: 'IMAGE',
+        scoreThreshold: POLICY.personScore,
+        maxResults: 25,
+        categoryAllowlist: ['person']
+      });
+      const face = await FaceDetector.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: chrome.runtime.getURL('models/face_detector.tflite'), delegate },
+        runningMode: 'IMAGE',
+        minDetectionConfidence: POLICY.faceScore
+      });
+      return [obj, face];
+    };
+    // כרטיס מסך (GPU) מהיר פי כמה; אם לא עובד – מעבד (CPU)
+    try {
+      [objectDetector, faceDetector] = await create('GPU');
+      selfTest();
+      state.delegate = 'GPU';
+    } catch (e) {
+      console.warn('[shomer-einayim] GPU delegate failed, falling back to CPU', e);
+      [objectDetector, faceDetector] = await create('CPU');
+      state.delegate = 'CPU';
+    }
     state.modelReady = true;
   } catch (e) {
     state.error = 'טעינת המודלים נכשלה: ' + (e && e.message ? e.message : String(e));
     console.error('[shomer-einayim]', e);
   }
 })();
+
+// בדיקה עצמית קצרה אחרי יצירת המודלים: מוודא שהרצה עובדת (למשל על GPU) לפני שסומכים עליה.
+function selfTest() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#888'; g.fillRect(0, 0, 64, 64);
+  objectDetector.detect(c);
+  faceDetector.detect(c);
+}
 
 // ------------------------------------------------------------------ מטמון
 
@@ -141,19 +167,26 @@ function drawTile(source, t) {
   return canvas;
 }
 
-function detectOn(source, w, h) {
-  const found = { persons: 0, faces: 0 };
-  for (const t of tilesFor(w, h)) {
+function detectOn(source, w, h, displayPx) {
+  const found = { persons: 0, faces: 0, maxPerson: 0, maxFace: 0 };
+  for (const t of tilesFor(w, h, displayPx)) {
     const c = drawTile(source, t);
     const obj = objectDetector.detect(c);
     for (const d of obj.detections || []) {
       for (const cat of d.categories || []) {
-        if (cat.categoryName === 'person' && cat.score >= POLICY.personScore) found.persons++;
+        if (cat.categoryName === 'person' && cat.score >= POLICY.personScore) {
+          found.persons++;
+          found.maxPerson = Math.max(found.maxPerson, cat.score);
+        }
       }
     }
     if (found.persons) return found;
     const faces = faceDetector.detect(c);
-    found.faces += (faces.detections || []).length;
+    for (const d of faces.detections || []) {
+      found.faces++;
+      const sc = d.categories && d.categories[0] ? d.categories[0].score : 0;
+      found.maxFace = Math.max(found.maxFace, sc);
+    }
     if (found.faces) return found;
   }
   return found;
@@ -170,7 +203,7 @@ function toDataUrl(bytes, mime) {
 
 // mode: 'filter' – בדיקה מלאה; 'block-all' – רק מידות (לתמונה החלופית), תמיד חסום.
 // כל תשובת חסימה כוללת w/h כשהם ידועים, כדי שהתמונה החלופית תהיה באותו גודל.
-async function check(url, mode) {
+async function check(url, mode, displayPx) {
   if (mode !== 'block-all') {
     await ready;
     if (!state.modelReady) return blocked('model-not-ready');
@@ -206,7 +239,10 @@ async function check(url, mode) {
     verdict = { ok: true, reason: 'tiny' };
   } else {
     try {
-      const found = await enqueue(() => detectOn(decoded.source, decoded.w, decoded.h));
+      const t0 = performance.now();
+      const found = await enqueue(() => detectOn(decoded.source, decoded.w, decoded.h, displayPx));
+      state.totalMs += performance.now() - t0;
+      state.timed++;
       verdict = decide(found);
     } catch (e) {
       console.error('[shomer-einayim] detect', e);
@@ -219,14 +255,18 @@ async function check(url, mode) {
   return done({ ok: true, reason: verdict.reason, dataUrl });
 }
 
-async function handleVerify(url, mode) {
+async function handleVerify(url, mode, displayPx) {
   if (typeof url !== 'string' || !url) return blocked('bad-url');
   mode = mode === 'block-all' ? 'block-all' : 'filter';
-  const key = mode + '|' + url;
+  displayPx = Number(displayPx) || 0;
+  const bucket = displayBucket(displayPx);
+  // תמונה שנבדקה בלי חלוקה (מוצגת קטנה) לא נחשבת בדוקה עבור תצוגה גדולה
+  if (bucket === 'L') displayPx = 0;
+  const key = mode + '|' + bucket + '|' + url;
   const hit = cacheGet(key);
   if (hit) return hit;
   if (inflight.has(key)) return inflight.get(key);
-  const p = check(url, mode).then((res) => {
+  const p = check(url, mode, displayPx).then((res) => {
     state.checked++;
     if (res.ok) state.approved++; else state.blocked++;
     const key = res.reason.split(':')[0];
@@ -242,13 +282,14 @@ async function handleVerify(url, mode) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return false;
   if (msg.type === 'verify') {
-    handleVerify(msg.url, msg.mode).then(
+    handleVerify(msg.url, msg.mode, msg.displayPx).then(
       (res) => sendResponse({
         ok: res.ok,
         reason: res.reason,
         dataUrl: res.ok ? res.dataUrl : undefined,
         w: res.w,
-        h: res.h
+        h: res.h,
+        score: res.score
       }),
       () => sendResponse(blocked('error'))
     );

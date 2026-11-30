@@ -78,10 +78,10 @@ object {
     });
   }
 
-  async function verify(url) {
+  async function verify(url, displayPx = 0) {
     try {
       if (url.startsWith('blob:')) url = await blobUrlToDataUrl(url);
-      const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url });
+      const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url, displayPx });
       return res && typeof res === 'object' ? res : null;
     } catch (_) {
       return null; // כל תקלה = לא מאושר
@@ -155,7 +155,44 @@ object {
     return true;
   }
 
-  async function processImg(img) {
+  // תמונות נבדקות רק כשהן קרובות לחלון התצוגה – כך התמונות שרואים נבדקות ראשונות,
+  // ולא מחכות בתור מאחורי עשרות תמונות בתחתית הדף. עד אז הן פשוט נשארות מוסתרות.
+  const nearViewport = new WeakSet();
+  const viewportObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      viewportObserver.unobserve(e.target);
+      nearViewport.add(e.target);
+      checkImg(e.target);
+    }
+  }, { rootMargin: '800px 800px' });
+
+  function processImg(img) {
+    if (nearViewport.has(img)) checkImg(img);
+    else viewportObserver.observe(img);
+  }
+
+  const REASON_TEXT = {
+    person: 'זוהתה דמות אדם',
+    face: 'זוהו פנים',
+    animated: 'תמונה מונפשת',
+    fetch: 'לא ניתן היה להוריד את התמונה לבדיקה',
+    decode: 'לא ניתן היה לפענח את התמונה',
+    'unknown-format': 'סוג קובץ לא מוכר',
+    'model-not-ready': 'מנוע הבדיקה לא פעיל',
+    'detect-error': 'שגיאה בבדיקה',
+    'block-all': 'מצב חסימה מלאה'
+  };
+
+  function reasonText(res) {
+    if (!res) return 'אין תשובה ממנוע הבדיקה';
+    const key = String(res.reason || '').split(':')[0];
+    let t = REASON_TEXT[key] || ('חסום (' + key + ')');
+    if (typeof res.score === 'number') t += ` (ודאות ${Math.round(res.score * 100)}%)`;
+    return t;
+  }
+
+  async function checkImg(img) {
     if (isStillPinned(img)) return;
     revoke(img);
     const url = imageUrlOf(img);
@@ -163,7 +200,9 @@ object {
     if (!bump(img)) return;           // יותר מדי שינויים – נשאר מוסתר
     const token = {};
     requestTokens.set(img, token);
-    const res = await verify(url);
+    const rect = img.getBoundingClientRect();
+    const displayPx = Math.round(Math.max(rect.width, rect.height) * (globalThis.devicePixelRatio || 1));
+    const res = await verify(url, displayPx);
     if (requestTokens.get(img) !== token) return;   // בינתיים התמונה השתנתה
     if (res && res.ok === true && typeof res.dataUrl === 'string') {
       // נעיצה: מציגים בדיוק את הבייטים שנבדקו
@@ -172,6 +211,11 @@ object {
       // נחסמה (או שהבדיקה נכשלה): תמונה חלופית שלנו, באותו גודל טבעי של המקור
       const w = res && Number(res.w), h = res && Number(res.h);
       pin(img, globalThis.__shomerPlaceholder(w, h), 'placeholder');
+      // הסיבה מופיעה כשמרחפים מעל התמונה החלופית (לאבחון)
+      if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
+        img.setAttribute('title', 'שומר עיניים: ' + reasonText(res));
+        img.setAttribute('data-shomer-title', '');
+      }
     }
   }
 
@@ -183,6 +227,10 @@ object {
     img.removeAttribute('srcset');
     img.removeAttribute('sizes');
     img.setAttribute('src', src);
+    if (kind === 'img' && img.hasAttribute('data-shomer-title')) {
+      img.removeAttribute('title');
+      img.removeAttribute('data-shomer-title');
+    }
     approve(img, src, kind);
   }
 
