@@ -50,6 +50,7 @@ content.js: מסיר srcset/sizes (וגם srcset של <source> ב-<picture>),
 
 ### מחוץ לדפי האינטרנט
 - **שורת הכתובת:** `background.js` מכבה את `chrome.privacy.services.searchSuggestEnabled` (D14).
+- **חסימת חיפושים (D34):** `background.js` בודק את מילות החיפוש במנועי חיפוש (`searchQuery`/`decideQuery` מ-`content/textfilter-lib.js`, שמיובא גם לרקע ולדף החסימה) לפני הניווט, בשינוי כתובת בלי טעינה ובבדיקה של `site.js`.
 - **לשונית חדשה:** `newtab/` מחליף את הדף של גוגל (D15).
 
 ### svg שמוטמע בדף
