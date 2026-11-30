@@ -4,6 +4,8 @@
 //  2. להזריק את כללי ההסתרה גם כ"גיליון משתמש" (USER origin), שגובר אפילו על !important של האתר.
 //  3. בהתקנה – להחיל את הסינון גם על לשוניות שכבר פתוחות.
 
+import { SITE_DEFAULTS, normalizeHost, baseDomain, localDecision, dohBlocked } from './lib/sites.js';
+
 const OFFSCREEN_PATH = 'offscreen.html';
 let creating = null;
 
@@ -107,3 +109,123 @@ chrome.runtime.onStartup.addListener(() => {
   disableSearchSuggestions();
   ensureOffscreen().catch(() => {});
 });
+
+// ======================================================================= חסימת אתרים (D31)
+// בניווט ראשי סקריפט התוכן מסתיר את הדף ושואל כאן. כאן מחליטים: רשימות אישיות ← שם חשוד ←
+// שאלה לשירות DNS משפחתי (DoH). אם השירות לא ענה, מאשרים (החלטת בעל הפרויקט), ושואלים שוב בפעם הבאה.
+// אתר שנחסם נכנס גם לכלל רשת דינמי, כך שבפעם הבאה הוא נחסם עוד לפני שהדף מתחיל להיטען.
+
+const SITE_ALLOW_TTL = 7 * 24 * 3600e3;
+const SITE_BLOCK_TTL = 30 * 24 * 3600e3;
+const RULE_BLOCK = 9001;
+const RULE_ALLOW = 9002;
+const siteMem = new Map();
+let siteCfg = null;
+
+async function siteSettings() {
+  if (!siteCfg) {
+    const { siteFilter } = await chrome.storage.local.get({ siteFilter: null });
+    siteCfg = { ...SITE_DEFAULTS, ...(siteFilter || {}) };
+  }
+  return siteCfg;
+}
+
+async function dohQuery(url, name, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const u = `${url}${url.includes('?') ? '&' : '?'}name=${encodeURIComponent(name)}&type=A`;
+    const r = await fetch(u, { headers: { accept: 'application/dns-json' }, signal: ctrl.signal, cache: 'no-store', credentials: 'omit' });
+    if (!r.ok) throw new Error('doh ' + r.status);
+    return dohBlocked(await r.json());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cacheGet(host) {
+  const m = siteMem.get(host);
+  if (m && Date.now() - m.t < (m.verdict === 'block' ? SITE_BLOCK_TTL : SITE_ALLOW_TTL)) return m;
+  const { siteCache } = await chrome.storage.local.get({ siteCache: {} });
+  const c = siteCache[host];
+  if (c && Date.now() - c.t < (c.verdict === 'block' ? SITE_BLOCK_TTL : SITE_ALLOW_TTL)) { siteMem.set(host, c); return c; }
+  return null;
+}
+
+async function cachePut(host, entry) {
+  siteMem.set(host, entry);
+  const { siteCache } = await chrome.storage.local.get({ siteCache: {} });
+  siteCache[host] = entry;
+  const keys = Object.keys(siteCache);
+  if (keys.length > 5000) for (const k of keys.sort((a, b) => siteCache[a].t - siteCache[b].t).slice(0, keys.length - 5000)) delete siteCache[k];
+  await chrome.storage.local.set({ siteCache });
+}
+
+async function checkSite(rawHost) {
+  const host = normalizeHost(rawHost);
+  const s = await siteSettings();
+  if (!host || s.enabled === false || host === 'localhost') return { verdict: 'allow', reason: 'skip' };
+  const local = localDecision(host, s);
+  if (local.verdict !== 'ask') return local;
+  const cached = await cacheGet(host);
+  if (cached) return cached;
+  const names = Array.from(new Set([host, baseDomain(host)]));
+  const jobs = [];
+  for (const url of s.doh || []) for (const n of names) jobs.push(dohQuery(url, n, s.timeoutMs || 2500));
+  const res = await Promise.allSettled(jobs);
+  let entry;
+  if (res.some((r) => r.status === 'fulfilled' && r.value === true)) entry = { verdict: 'block', reason: 'family-dns', t: Date.now() };
+  else if (res.some((r) => r.status === 'fulfilled')) entry = { verdict: 'allow', reason: 'family-dns', t: Date.now() };
+  else return { verdict: 'allow', reason: 'unverified' };       // לא נשמר במטמון – נבדק שוב בפעם הבאה
+  await cachePut(host, entry);
+  if (entry.verdict === 'block') await syncSiteRules();
+  return entry;
+}
+
+function blockedPage(url, reason) {
+  return chrome.runtime.getURL(`blocked/blocked.html?r=${encodeURIComponent(reason)}&u=${encodeURIComponent(url || '')}`);
+}
+
+// כללי רשת דינמיים: (1) הפניה לדף החסימה – רשימה אישית + אתרים שכבר נחסמו; (2) שחרור – רשימה אישית
+async function syncSiteRules() {
+  const s = await siteSettings();
+  const { siteCache } = await chrome.storage.local.get({ siteCache: {} });
+  const learned = Object.entries(siteCache).filter(([, v]) => v.verdict === 'block').map(([h]) => h);
+  const blockDomains = Array.from(new Set([...(s.block || []), ...learned].map(normalizeHost).filter(Boolean)));
+  const allowDomains = Array.from(new Set((s.allow || []).map(normalizeHost).filter(Boolean)));
+  const addRules = [];
+  if (s.enabled !== false && blockDomains.length) {
+    addRules.push({
+      id: RULE_BLOCK, priority: 5,
+      action: { type: 'redirect', redirect: { regexSubstitution: chrome.runtime.getURL('blocked/blocked.html') + '?r=list&u=\\0' } },
+      condition: { regexFilter: '^.*$', requestDomains: blockDomains, resourceTypes: ['main_frame', 'sub_frame'] }
+    });
+  }
+  if (allowDomains.length) {
+    addRules.push({ id: RULE_ALLOW, priority: 6, action: { type: 'allow' },
+      condition: { requestDomains: allowDomains, resourceTypes: ['main_frame'] } });
+  }
+  try {
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [RULE_BLOCK, RULE_ALLOW], addRules });
+  } catch (e) {
+    console.warn('[shomer-einayim] dynamic rules', e);
+  }
+}
+
+chrome.storage.onChanged.addListener((ch) => {
+  if (ch.siteFilter) { siteCfg = null; siteMem.clear(); syncSiteRules(); }
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== 'shomer:siteCheck') return false;
+  checkSite(msg.host).then(async (d) => {
+    sendResponse({ verdict: d.verdict, reason: d.reason });
+    if (d.verdict === 'block' && sender.tab && sender.tab.id != null && sender.frameId === 0) {
+      await chrome.tabs.update(sender.tab.id, { url: blockedPage(msg.url, d.reason) });
+    }
+  }, () => sendResponse({ verdict: 'allow', reason: 'error' }));
+  return true;
+});
+
+chrome.runtime.onInstalled.addListener(() => { syncSiteRules(); });
+chrome.runtime.onStartup.addListener(() => { syncSiteRules(); });

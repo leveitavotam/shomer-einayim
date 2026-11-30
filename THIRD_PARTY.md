@@ -10,5 +10,10 @@
 
 נוסח רישיון Apache-2.0 מצורף לחבילה בבנייה (`vendor/LICENSE-Apache-2.0.txt`, מתוך חבילת MediaPipe).
 
+## שירותים חיצוניים
+| שירות | שימוש | מה נשלח |
+|---|---|---|
+| Cloudflare 1.1.1.1 for Families (`family.cloudflare-dns.com`) | סיווג אתרים (D31) | **שם האתר בלבד**, בכניסה הראשונה (ואחרי שהמטמון פג) |
+
 ## כלים לבדיקה בלבד (לא נכללים בתוסף)
 `tools/` ו-`tests/` משתמשים גם ב: Playwright (Apache-2.0), transformers.js / transformers (Apache-2.0), DETR ResNet-50 (Apache-2.0), CLIP (MIT), YOLOX ו-RT-DETR (Apache-2.0), Ultralytics YOLO (AGPL-3.0, **בהשוואה בלבד**, לא מופץ), MediaPipe (Apache-2.0).

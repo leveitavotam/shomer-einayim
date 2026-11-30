@@ -46,6 +46,9 @@ html[data-shomer-mark] input[data-shomer-ok]:not([data-shomer-ph]) {
 [data-shomer-text-hidden] {
   display: none !important;
 }
+html[data-shomer-site-pending] {
+  opacity: 0 !important;
+}
 `;
 
   /** @type {WeakMap<Element, {pinned: string|null, kind: string}>} */

@@ -43,3 +43,8 @@ html[data-shomer-mark] input[data-shomer-ok]:not([data-shomer-ph]) {
 [data-shomer-text-hidden] {
   display: none !important;
 }
+
+/* חסימת אתרים: הדף מוסתר עד שהרקע מחליט על האתר (שבריר שנייה; בכניסה הבאה מהמטמון) */
+html[data-shomer-site-pending] {
+  opacity: 0 !important;
+}

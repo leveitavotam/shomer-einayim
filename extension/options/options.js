@@ -5,6 +5,8 @@ const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 let settings = clone(T.DEFAULTS);
+let site = { enabled: true, block: [], allow: [] };
+let siteReports = [];
 let reports = [];
 let logCount = 0;
 
@@ -108,13 +110,60 @@ async function persistReports() {
   renderReports();
 }
 
+// ---------------------------------------------------------------- חסימת אתרים (D31)
+function fillSite() {
+  $('site-enabled').checked = site.enabled !== false;
+  $('site-block').value = (site.block || []).join('\n');
+  $('site-allow').value = (site.allow || []).join('\n');
+}
+async function saveSite(next) {
+  site = next;
+  await chrome.storage.local.set({ siteFilter: site });
+  flash($('site-saved'), 'נשמר ✓');
+}
+function renderSiteReports() {
+  const box = $('site-reports');
+  box.textContent = '';
+  const pending = siteReports.filter((r) => r.status === 'pending').length;
+  $('site-rep-count').textContent = siteReports.length ? `(${pending} ממתינים)` : '(אין)';
+  siteReports.forEach((r, i) => {
+    const div = document.createElement('div');
+    div.className = 'report';
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${new Date(r.t).toLocaleString('he-IL')} · ${r.host} · סיבה: ${r.reason}`;
+    div.append(meta);
+    if (r.status === 'pending') {
+      const ok = document.createElement('button');
+      ok.textContent = 'אישור: לא לחסום את האתר';
+      ok.onclick = async () => {
+        await saveSite({ ...site, allow: Array.from(new Set([...(site.allow || []), r.host])) });
+        siteReports[i].status = 'approved';
+        await chrome.storage.local.set({ siteReports });
+        fillSite(); renderSiteReports();
+      };
+      const no = document.createElement('button');
+      no.textContent = 'דחייה';
+      no.onclick = async () => { siteReports[i].status = 'rejected'; await chrome.storage.local.set({ siteReports }); renderSiteReports(); };
+      div.append(ok, ' ', no);
+    } else {
+      const st = document.createElement('span');
+      st.className = 'status ' + (r.status === 'approved' ? 'ok' : 'bad');
+      st.textContent = r.status === 'approved' ? 'שוחרר' : 'נדחה (נשאר חסום)';
+      div.append(st);
+    }
+    box.append(div);
+  });
+}
+
 // ---------------------------------------------------------------- ייצוא / ייבוא
 async function doExport() {
-  const v = await chrome.storage.local.get({ textLog: [], textReports: [] });
+  const v = await chrome.storage.local.get({ textLog: [], textReports: [], siteReports: [] });
   const data = {
-    app: 'shomer-einayim', kind: 'text-export', format: 1,
+    app: 'shomer-einayim', kind: 'text-export', format: 2,
     version: chrome.runtime.getManifest().version, exportedAt: new Date().toISOString(),
-    settings, reports: v.textReports, log: v.textLog
+    settings, reports: v.textReports, log: v.textLog,
+    site, siteReports: v.siteReports
   };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -131,6 +180,14 @@ async function doImport(file) {
     if (data.app !== 'shomer-einayim' || data.kind !== 'text-export') throw new Error('זה לא קובץ ייצוא של שומר עיניים');
     const merged = T.mergeSettings(settings, data.settings || {});
     await save(merged);
+    if (data.site) {
+      const uniq = (a) => Array.from(new Set(a.map((x) => String(x).trim()).filter(Boolean)));
+      await saveSite({ ...site, block: uniq([...(site.block || []), ...(data.site.block || [])]), allow: uniq([...(site.allow || []), ...(data.site.allow || [])]) });
+      const have = new Set(siteReports.map((r) => `${r.t}|${r.host}`));
+      siteReports = siteReports.concat((data.siteReports || []).filter((r) => !have.has(`${r.t}|${r.host}`)));
+      await chrome.storage.local.set({ siteReports });
+      fillSite(); renderSiteReports();
+    }
     const v = await chrome.storage.local.get({ textLog: [], textReports: [] });
     const key = (r) => `${r.t}|${r.url}`;
     const have = new Set(v.textReports.map(key));
@@ -152,8 +209,12 @@ function renderLogCount() {
 
 // ---------------------------------------------------------------- אתחול
 (async () => {
-  const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [] });
+  const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [] });
   if (v.textFilter) settings = v.textFilter;
+  if (v.siteFilter) site = { ...site, ...v.siteFilter };
+  siteReports = v.siteReports;
+  fillSite(); renderSiteReports();
+  $('site-save').onclick = () => saveSite({ ...site, enabled: $('site-enabled').checked, block: lines($('site-block').value), allow: lines($('site-allow').value) });
   reports = v.textReports;
   logCount = v.textLog.length;
   fill(); renderReports(); renderLogCount();

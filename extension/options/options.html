@@ -47,6 +47,19 @@
     <div id="reports"></div>
   </section>
 
+  <h1>חסימת אתרים</h1>
+  <section class="card">
+    <label class="opt"><input type="checkbox" id="site-enabled"> <b>חסימת אתרים שייעודם תוכן לא צנוע פעילה</b></label>
+    <p class="note">כל אתר חדש נבדק מול שירות סינון משפחתי (נשלח רק שם האתר). שם אתר חשוד מאוד נחסם מיד. אם השירות לא עונה, האתר נפתח ונבדק שוב בפעם הבאה. בכל מקרה, התמונות והטקסט מסוננים כרגיל.</p>
+    <div class="grid2">
+      <label>לחסום תמיד (אתר בכל שורה)<textarea id="site-block"></textarea></label>
+      <label>לא לחסום (שחרור טעויות; התמונות והטקסט עדיין מסוננים)<textarea id="site-allow"></textarea></label>
+    </div>
+    <div class="actions"><button id="site-save" class="primary">שמירה</button><span id="site-saved" class="ok"></span></div>
+    <h2>דיווחים על אתר שנחסם בטעות <span id="site-rep-count" class="note"></span></h2>
+    <div id="site-reports"></div>
+  </section>
+
   <section class="card">
     <h2>ייצוא וייבוא</h2>
     <p class="note">הקובץ כולל: את הרשימות, את הדיווחים, ו<b>יומן החלטות</b> (מה הוסתר, ומה שוחרר ולמה), עם קטעי טקסט קצרים וכתובות. הכול נשמר רק במחשב הזה עד שמייצאים. ייבוא <b>מוסיף</b> לרשימות הקיימות ולא מוחק.</p>

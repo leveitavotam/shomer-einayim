@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "שומר עיניים",
   "short_name": "Shomer Einayim",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "מסתיר את כל התמונות באתרים ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -42,6 +42,7 @@
         "content/hide.css"
       ],
       "js": [
+        "content/site.js",
         "content/placeholder.js",
         "content/content.js",
         "content/textfilter-lib.js",
@@ -63,6 +64,11 @@
         "id": "block_ads",
         "enabled": true,
         "path": "rules/block-ads.json"
+      },
+      {
+        "id": "safe_search",
+        "enabled": true,
+        "path": "rules/safesearch.json"
       }
     ]
   },
@@ -76,5 +82,15 @@
   "chrome_url_overrides": {
     "newtab": "newtab/newtab.html"
   },
-  "options_page": "options/options.html"
+  "options_page": "options/options.html",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked/blocked.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }

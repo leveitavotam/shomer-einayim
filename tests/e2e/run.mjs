@@ -44,7 +44,21 @@ execFileSync('python3', [path.join(here, 'make-fixtures.py'), fixtures], { stdio
 // ---- שרת מקומי
 const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8' };
 const server = http.createServer((req, res) => {
-  const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const u0 = new URL(req.url, 'http://x');
+  const hostHdr = (req.headers.host || '').split(':')[0];
+  // שירות DNS משפחתי מדומה (D31): adult-test ← 0.0.0.0
+  if (u0.pathname === '/dns-query') {
+    const name = u0.searchParams.get('name') || '';
+    res.writeHead(200, { 'content-type': 'application/dns-json' });
+    res.end(JSON.stringify({ Answer: [{ data: name.includes('adult-test') ? '0.0.0.0' : '127.0.0.1' }] }));
+    return;
+  }
+  if (hostHdr !== '127.0.0.1') {            // אתרים "חיצוניים" בבדיקה (ממופים ל-127.0.0.1)
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<html><body><h1 id="orig">ORIGINAL ${hostHdr}</h1><div id="url">${req.url.replace(/</g, '')}</div></body></html>`);
+    return;
+  }
+  const p = decodeURIComponent(u0.pathname);
   const file = p === '/' ? path.join(here, 'page.html')
     : p === '/news.html' ? path.join(here, 'news.html')
     : path.join(fixtures, path.basename(p));
@@ -64,7 +78,8 @@ const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     '--no-sandbox',
-    '--no-first-run'
+    '--no-first-run',
+    '--host-resolver-rules=MAP adult-test.example 127.0.0.1, MAP normal-test.example 127.0.0.1, MAP normal2-test.example 127.0.0.1, MAP xxx-test.example 127.0.0.1, MAP personal-block.example 127.0.0.1, MAP www.google.com 127.0.0.1'
   ],
   viewport: { width: 1300, height: 1000 }
 });
@@ -152,6 +167,40 @@ try {
   });
   if (status.suggest !== false) { failures++; console.log('✗ searchSuggestEnabled', JSON.stringify(status)); }
   else console.log('✓ searchSuggestEnabled=false');
+
+  // ---------------- חסימת אתרים + חיפוש בטוח (D31)
+  const port = server.address().port;
+  await sw.evaluate(async (cfg) => { await chrome.storage.local.set({ siteFilter: cfg, siteCache: {} }); },
+    { enabled: true, doh: [`http://127.0.0.1:${port}/dns-query`], block: ['personal-block.example'], allow: [], timeoutMs: 1500 });
+  await new Promise((r) => setTimeout(r, 500));
+  const sp = await ctx.newPage();
+  const visit = async (host, pathq = '/') => {
+    await sp.goto(`http://${host}:${port}${pathq}`).catch(() => {});
+    await sp.waitForTimeout(2000);
+    const url = sp.url();
+    const pending = await sp.evaluate(() => document.documentElement.hasAttribute('data-shomer-site-pending')).catch(() => null);
+    return { blocked: url.startsWith('chrome-extension://') && url.includes('/blocked/'), url, pending };
+  };
+  const siteExp = [
+    ['adult-test.example', true, 'family-dns'], ['normal-test.example', false], ['xxx-test.example', true, 'name'],
+    ['personal-block.example', true], ['adult-test.example', true, 'list']
+  ];
+  for (const [h, want, why] of siteExp) {
+    const r = await visit(h);
+    const okWhy = !why || r.url.includes('r=' + why);
+    if (r.blocked !== want || !okWhy || (!want && r.pending)) { failures++; console.log(`✗ site ${h}: ${JSON.stringify(r)}`); }
+    else console.log(`✓ site ${h} ${want ? 'blocked' + (why ? ' (' + why + ')' : '') : 'allowed'}`);
+  }
+  // השירות לא עונה ← מותר (החלטת בעל הפרויקט)
+  await sw.evaluate(async () => { const { siteFilter } = await chrome.storage.local.get('siteFilter'); siteFilter.doh = ['http://127.0.0.1:1/dns-query']; await chrome.storage.local.set({ siteFilter }); });
+  await new Promise((r) => setTimeout(r, 500));
+  const un = await visit('normal2-test.example');
+  if (un.blocked || un.pending) { failures++; console.log('✗ site unverified should open', JSON.stringify(un)); } else console.log('✓ site unverified opens');
+  // חיפוש בטוח
+  const gs = await visit('www.google.com', '/search?q=test');
+  const echoed = await sp.textContent('#url').catch(() => '');
+  if (!echoed.includes('safe=active')) { failures++; console.log('✗ safe search', echoed, gs.url); } else console.log('✓ safe search (safe=active)');
+  await sp.close();
 
   // ---------------- סינון טקסט (D29/D30)
   // 127.0.0.1 מוגדר כ"חדשות כלליות" כדי לבדוק גם את הרשימה המחמירה
