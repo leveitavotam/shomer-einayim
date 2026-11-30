@@ -1,0 +1,124 @@
+// "חוות דעת שנייה": מריץ מודל גדול ומדויק (DETR ResNet-50, ‏Apache 2.0, דרך transformers.js)
+// על התמונות שהתוסף בדק באתרים, ומשווה להחלטת התוסף:
+//   * חשד לפספוס  – התוסף הציג, והמודל הגדול רואה אדם בוודאות גבוהה  ← הכי חשוב
+//   * חשד לחסימה שגויה – התוסף חסם בגלל אדם/פנים, והמודל הגדול לא רואה אדם
+// התמונות נבדקות בזיכרון בלבד ולא נשמרות. כותב summary.md ומעדכן report.json.
+//
+// שימוש: node tools/site-test/second-opinion.mjs --out=DIR [--max=600]
+// דורש: npm install --no-save @huggingface/transformers
+
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const arg = (name, def = '') => {
+  const a = process.argv.find((x) => x.startsWith(`--${name}=`));
+  return a ? a.slice(name.length + 3) : def;
+};
+const out = path.resolve(arg('out', 'site-test-out'));
+const MAX = Number(arg('max', '600'));
+const LEAK = 0.5;        // מעל זה: המודל הגדול בטוח שיש אדם
+const CLEAR = 0.2;       // מתחת לזה: המודל הגדול לא רואה אדם
+
+const report = JSON.parse(readFileSync(path.join(out, 'report.json'), 'utf8'));
+const { pipeline, RawImage, env } = await import('@huggingface/transformers');
+env.allowLocalModels = false;
+const detector = await pipeline('object-detection', 'Xenova/detr-resnet-50');
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+const cache = new Map();
+let done = 0;
+
+async function personScore(url, page) {
+  if (cache.has(url)) return cache.get(url);
+  const p = (async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const resp = await fetch(url, { headers: { 'user-agent': UA, referer: page || url }, signal: ctrl.signal });
+      if (!resp.ok) return { error: 'http ' + resp.status };
+      const blob = new Blob([await resp.arrayBuffer()]);
+      const img = await RawImage.fromBlob(blob);
+      const dets = await detector(img, { threshold: 0.1, percentage: true });
+      const persons = dets.filter((d) => d.label === 'person');
+      return { person: persons.length ? Math.round(Math.max(...persons.map((d) => d.score)) * 1000) / 1000 : 0, n: persons.length };
+    } catch (e) {
+      return { error: String(e && e.message || e).slice(0, 80) };
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  cache.set(url, p);
+  return p;
+}
+
+const pct = (v) => (typeof v === 'number' ? Math.round(v * 100) + '%' : '–');
+const lines = [];
+lines.push(`# דוח בדיקת אתרים`, '');
+lines.push(`- התחלה: ${report.startedAt}`);
+lines.push(`- מנוע: ${report.engine && report.engine.modelReady ? 'פעיל' : 'לא פעיל'} (${report.engine && report.engine.delegate || '?'})${report.engine && report.engine.error ? ' – ' + report.engine.error : ''}`);
+lines.push(`- חוות דעת שנייה: DETR ResNet-50. "חשד לפספוס" = הוצגה והמודל הגדול רואה אדם ≥${pct(LEAK)}. "חשד לחסימה שגויה" = נחסמה בגלל אדם/פנים והמודל הגדול רואה אדם <${pct(CLEAR)}.`, '');
+
+const totals = { checked: 0, approved: 0, blocked: 0, leaks: 0, falseBlocks: 0, secondErrors: 0 };
+
+for (const site of report.sites) {
+  lines.push(`## ${site.host}`, '');
+  lines.push(`- כתובת: ${site.url}`);
+  if (!site.ok) { lines.push(`- **שגיאה:** ${site.error}`, ''); }
+  if (site.title) lines.push(`- כותרת: ${site.title}`);
+  if (site.dom) {
+    const c = site.dom.counts;
+    lines.push(`- בדף בסוף: הוצגו ${c.approved}, נחסמו ${c.blocked}, ממתינות ${c.pending}, בלי מקור ${c.hiddenNoSrc}, אחר ${c.other}`);
+  }
+  if (site.shots) lines.push(`- צילומי מסך: ${site.shots.map((s) => `[${path.basename(s)}](${s})`).join(' · ')}`);
+  lines.push(`- זמן: ${site.seconds} שניות`);
+
+  const seen = new Set();
+  const entries = (site.log || []).filter((e) => {
+    if (seen.has(e.url)) return false;
+    seen.add(e.url);
+    return true;
+  });
+  const reasons = {};
+  for (const e of entries) reasons[e.reason] = (reasons[e.reason] || 0) + 1;
+  lines.push(`- החלטות המנוע (ייחודיות): ${entries.length} – ${Object.entries(reasons).map(([k, v]) => `${k}: ${v}`).join(', ')}`);
+  const ms = entries.filter((e) => e.ms > 0).map((e) => e.ms).sort((a, b) => a - b);
+  if (ms.length) lines.push(`- זמן תשובה למנוע: חציון ${ms[Math.floor(ms.length / 2)]} מ"ש, 90% ${ms[Math.floor(ms.length * 0.9)]} מ"ש`);
+
+  const leaks = [], falseBlocks = [], scoreHist = { person: [], face: [] };
+  for (const e of entries) {
+    totals.checked++;
+    if (e.ok) totals.approved++; else totals.blocked++;
+    if (e.reason === 'person' || e.reason === 'face') scoreHist[e.reason].push(e.score);
+    if (!/^https?:/.test(e.url) || done >= MAX) continue;
+    if (!(e.ok || e.reason === 'person' || e.reason === 'face')) continue;
+    done++;
+    e.second = await personScore(e.url, e.page);
+    if (e.second.error) { totals.secondErrors++; continue; }
+    if (e.ok && e.second.person >= LEAK) leaks.push(e);
+    if (!e.ok && e.second.person < CLEAR) falseBlocks.push(e);
+  }
+  totals.leaks += leaks.length;
+  totals.falseBlocks += falseBlocks.length;
+
+  for (const k of ['person', 'face']) {
+    const s = scoreHist[k].filter((v) => typeof v === 'number').sort((a, b) => a - b);
+    if (s.length) lines.push(`- ודאות התוסף בחסימות "${k}": מינימום ${pct(s[0])}, חציון ${pct(s[Math.floor(s.length / 2)])}, מקסימום ${pct(s[s.length - 1])} (${s.length})`);
+  }
+  lines.push('');
+  if (leaks.length) {
+    lines.push(`### ⚠️ חשד לפספוס (${leaks.length})`, '', '| מודל גדול | מידות | מוצג | כתובת |', '|---|---|---|---|');
+    for (const e of leaks) lines.push(`| ${pct(e.second.person)} | ${e.w}×${e.h} | ${e.displayPx}px | ${e.url} |`);
+    lines.push('');
+  }
+  if (falseBlocks.length) {
+    lines.push(`### חשד לחסימה שגויה (${falseBlocks.length})`, '', '| סיבה | ודאות תוסף | מודל גדול | מידות | כתובת |', '|---|---|---|---|---|');
+    for (const e of falseBlocks) lines.push(`| ${e.reason} | ${pct(e.score)} | ${pct(e.second.person)} | ${e.w}×${e.h} | ${e.url} |`);
+    lines.push('');
+  }
+}
+
+lines.splice(5, 0, `- **סיכום:** ${totals.checked} נבדקו, ${totals.approved} הוצגו, ${totals.blocked} נחסמו · **חשד לפספוס: ${totals.leaks}** · חשד לחסימה שגויה: ${totals.falseBlocks} · שגיאות בחוות דעת שנייה: ${totals.secondErrors}`, '');
+report.totals = totals;
+writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+writeFileSync(path.join(out, 'summary.md'), lines.join('\n'));
+console.log(lines.slice(0, 8).join('\n'));

@@ -1,0 +1,147 @@
+// בודק אתרים אוטומטי: כרום (Chromium) עם התוסף **והמודלים האמיתיים**, על אתרים אמיתיים.
+// רץ ב-GitHub Actions של מאגר התוצאות הפרטי (ראו README שם), כי לשם יש אינטרנט.
+//
+// לכל אתר: גלילה לטעינת תמונות, המתנה לסיום הבדיקות, צילום מסך **אחרי סינון**,
+// ספירת מצבי תמונות בדף, ויומן החלטות המנוע (כתובת, סיבה, ודאות, מידות, זמן).
+// לא נשמרת אף תמונה מקורית.
+//
+// שימוש: node tools/site-test/run.mjs --out=DIR [--sites-file=FILE] [--sites="url1 url2"] [--ext=extension]
+
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..', '..');
+const arg = (name, def = '') => {
+  const a = process.argv.find((x) => x.startsWith(`--${name}=`));
+  return a ? a.slice(name.length + 3) : def;
+};
+
+const out = path.resolve(arg('out', 'site-test-out'));
+const ext = path.resolve(arg('ext', path.join(root, 'extension')));
+const require = createRequire(import.meta.url);
+const { chromium } = require(arg('playwright', process.env.PLAYWRIGHT_CORE || 'playwright-core'));
+const chromePath = arg('chrome', process.env.CHROME_PATH || '') || chromium.executablePath();
+
+let sites = arg('sites').split(/\s+/).filter(Boolean);
+const sitesFile = arg('sites-file');
+if (!sites.length && sitesFile && existsSync(sitesFile)) {
+  sites = readFileSync(sitesFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+}
+if (!sites.length) { console.error('אין אתרים לבדיקה'); process.exit(2); }
+if (!existsSync(path.join(ext, 'models', 'object_detector.tflite'))) {
+  console.error('חסרים מודלים – להריץ קודם npm run fetch-assets'); process.exit(2);
+}
+
+mkdirSync(path.join(out, 'shots'), { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+const ctx = await chromium.launchPersistentContext(path.join(os.tmpdir(), 'shomer-site-test-profile'), {
+  executablePath: chromePath,
+  headless: true,
+  args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--no-first-run', '--lang=he-IL'],
+  viewport: { width: 1366, height: 900 },
+  userAgent: UA,
+  locale: 'he-IL',
+  timezoneId: 'Asia/Jerusalem'
+});
+
+let sw = ctx.serviceWorkers()[0];
+if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 20000 });
+const offscreen = (msg) => sw.evaluate((m) => chrome.runtime.sendMessage({ target: 'offscreen', ...m }), msg);
+const status = () => sw.evaluate(() => new Promise((res) => {
+  // אותה תשובה שחלון התוסף מקבל
+  chrome.runtime.sendMessage({ target: 'offscreen', type: 'status' }).then(res, () => res(null));
+}));
+
+// מחכים שהמנוע יעלה (טעינת מודלים)
+let engine = null;
+for (let i = 0; i < 60; i++) {
+  try { engine = await status(); } catch (_) { engine = null; }
+  if (engine && (engine.modelReady || engine.error)) break;
+  // המסמך הנסתר נוצר רק בבקשה הראשונה – יוצרים אותו בעזרת דף ריק
+  if (i === 2) { const p = await ctx.newPage(); await p.goto('about:blank'); await p.close(); }
+  await sleep(1000);
+}
+console.log('engine:', JSON.stringify(engine && { modelReady: engine.modelReady, error: engine.error, delegate: engine.delegate }));
+
+async function pageCounts(page) {
+  return page.evaluate(() => {
+    const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+    const counts = { approved: 0, blocked: 0, pending: 0, hiddenNoSrc: 0, other: 0 };
+    const reasons = {};
+    const walk = (root) => {
+      for (const el of root.querySelectorAll('img, input[type=image i]')) {
+        const src = el.getAttribute('src') || '';
+        if (!src) { counts.hiddenNoSrc++; continue; }
+        if (src.startsWith('data:image/svg')) {
+          const svg = dec(src);
+          if (svg.includes('ממתינה')) counts.pending++;
+          else if (svg.includes('נחסמה') || svg.includes('#f4f5f7')) {
+            counts.blocked++;
+            const t = (el.getAttribute('title') || '').replace('שומר עיניים: ', '');
+            reasons[t] = (reasons[t] || 0) + 1;
+          } else counts.approved++;
+        } else if (src.startsWith('data:image/') && el.hasAttribute('data-shomer-ok')) counts.approved++;
+        else counts.other++;
+      }
+      for (const e of root.querySelectorAll('*')) if (e.shadowRoot) walk(e.shadowRoot);
+    };
+    walk(document);
+    return { counts, reasons };
+  });
+}
+
+const report = { startedAt: new Date().toISOString(), engine, sites: [] };
+
+for (let i = 0; i < sites.length; i++) {
+  const url = sites[i];
+  const host = (() => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'site'; } })();
+  const entry = { url, host, ok: false };
+  console.log(`\n[${i + 1}/${sites.length}] ${url}`);
+  await offscreen({ type: 'log', clear: true }).catch(() => {});
+  const page = await ctx.newPage();
+  const t0 = Date.now();
+  try {
+    const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    entry.httpStatus = resp ? resp.status() : null;
+    entry.title = await page.title().catch(() => '');
+    await sleep(4000);
+    // גלילה למטה בשלבים כדי להפעיל טעינה עצלה, ואז חזרה למעלה
+    for (let s = 0; s < 10; s++) { await page.mouse.wheel(0, 800); await sleep(700); }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // מחכים שהבדיקות יסתיימו (אין "ממתינה" בחלק העליון, או עד 30 שניות)
+    let last = null;
+    for (let w = 0; w < 30; w++) {
+      last = await pageCounts(page);
+      if (last.counts.pending === 0) break;
+      await sleep(1000);
+    }
+    entry.dom = await pageCounts(page);
+    const shot = `shots/${String(i + 1).padStart(2, '0')}-${host}.jpg`;
+    await page.screenshot({ path: path.join(out, shot), type: 'jpeg', quality: 70 });
+    const full = `shots/${String(i + 1).padStart(2, '0')}-${host}-full.jpg`;
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.screenshot({ path: path.join(out, full), type: 'jpeg', quality: 55, fullPage: true, clip: { x: 0, y: 0, width: 1366, height: Math.min(height, 5000) } });
+    entry.shots = [shot, full];
+    entry.ok = true;
+  } catch (e) {
+    entry.error = String(e && e.message || e).split('\n')[0];
+    console.log('  error:', entry.error);
+  }
+  entry.seconds = Math.round((Date.now() - t0) / 1000);
+  entry.log = await offscreen({ type: 'log' }).catch(() => []);
+  console.log(`  dom: ${JSON.stringify(entry.dom && entry.dom.counts)}  verdicts: ${entry.log.length}`);
+  report.sites.push(entry);
+  await page.close().catch(() => {});
+}
+
+report.engineEnd = await status().catch(() => null);
+report.finishedAt = new Date().toISOString();
+writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+await ctx.close();
+console.log('\nreport:', path.join(out, 'report.json'));

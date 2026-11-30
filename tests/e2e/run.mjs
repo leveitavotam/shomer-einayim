@@ -148,6 +148,12 @@ try {
   });
   if (status.suggest !== false) { failures++; console.log('✗ searchSuggestEnabled', JSON.stringify(status)); }
   else console.log('✓ searchSuggestEnabled=false');
+
+  // יומן ההחלטות (משמש את בודק האתרים)
+  const log = await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'log' }));
+  const red = Array.isArray(log) && log.find((e) => e.url.includes('/red.png') && e.reason === 'person');
+  if (!red || !red.page.startsWith('http://127.0.0.1')) { failures++; console.log('✗ verdict log', JSON.stringify(log && log.slice(0, 3))); }
+  else console.log(`✓ verdict log (${log.length} entries)`);
 } finally {
   await ctx.close();
   server.close();

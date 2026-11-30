@@ -24,11 +24,11 @@ async function getMode() {
   return mode === 'block-all' ? 'block-all' : 'filter';
 }
 
-async function handleVerify(url, displayPx) {
+async function handleVerify(url, displayPx, page) {
   // גם במצב "חסימה מלאה" פונים למנוע – רק כדי לקבל את מידות התמונה לתמונה החלופית.
   const mode = await getMode();
   await ensureOffscreen();
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx });
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page });
   if (res && mode === 'block-all') { res.ok = false; delete res.dataUrl; }   // חגורת ביטחון
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
 }
@@ -37,7 +37,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target === 'offscreen') return false;
 
   if (msg.type === 'shomer:verify') {
-    handleVerify(msg.url, msg.displayPx).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+    handleVerify(msg.url, msg.displayPx, _sender && (_sender.url || (_sender.tab && _sender.tab.url))).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
     return true;
   }
 

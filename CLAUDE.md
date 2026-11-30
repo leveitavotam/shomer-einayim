@@ -25,7 +25,8 @@
   - `node scripts/check.mjs --no-assets`: שלמות ה-manifest
   - `node --check <file>`: תחביר
 - **בדיקה מקצה לקצה** (`tests/e2e/`): טוענת את התוסף בכרום headless עם מודל מזויף (D22). אם בסביבה יש Chrome for Testing ו-playwright-core (למשל `/opt/npm-tools/node_modules/playwright-core`), אפשר להריץ: `node tests/e2e/run.mjs --playwright=<path> --chrome=$(which google-chrome) --shot=/tmp/e2e.png`. **להריץ לפני כל push שנוגע ב-content/offscreen/background**, ולהסתכל בצילום המסך.
-- את דיוק המודלים האמיתיים אפשר לבדוק רק אצל בעל הפרויקט: הוא מתקין מה-Artifact של Actions (ראו README) ומדווח. רשימת הבדיקות: `docs/TESTING.md`.
+- **בודק אתרים אוטומטי** (D23): במאגר הפרטי `leveitavotam/shomer-einayim-reports` (לחבר אותו לסשן). הפעלה: `gh api -X POST repos/leveitavotam/shomer-einayim-reports/actions/workflows/site-test.yml/dispatches -f ref=main -f inputs[sites]="url1 url2" -f inputs[ref]=main` (בלי sites = `sites.txt`). התוצאות: `git fetch origin results` במאגר הזה, ואז `summary.md`, `report.json`, `shots/`. לקרוא את `summary.md` ולהסתכל בצילומים. **"חשד לפספוס" = עדיפות עליונה.**
+- את הבדיקה הסופית של דיוק המודלים האמיתיים בכרום אמיתי עושה בעל הפרויקט: הוא מתקין מה-Artifact של Actions (ראו README) ומדווח. רשימת הבדיקות: `docs/TESTING.md`.
 - אחרי push: לבדוק שהריצה ב-Actions הצליחה (`gh run list -R leveitavotam/shomer-einayim`).
 - `extension/vendor/` ו-`extension/models/` נוצרים בבנייה ולא נשמרים בגיט.
 

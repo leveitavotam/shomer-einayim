@@ -279,18 +279,44 @@ async function handleVerify(url, mode, displayPx) {
   return p;
 }
 
+// ------------------------------------------------------------------ יומן החלטות (לבדיקות אוטומטיות ולאבחון)
+// נשמר רק בזיכרון, רק כתובות ותוצאות (לא תמונות), ונמחק בסגירת הדפדפן.
+const LOG_MAX = 3000;
+const verdictLog = [];
+function logVerdict(msg, res, ms) {
+  const url = String(msg.url || '');
+  verdictLog.push({
+    t: Date.now(),
+    url: url.startsWith('data:') ? url.slice(0, 40) + '…' : url.slice(0, 500),
+    page: String(msg.page || '').slice(0, 300),
+    ok: !!res.ok,
+    reason: res.reason,
+    score: typeof res.score === 'number' ? Math.round(res.score * 1000) / 1000 : undefined,
+    w: res.w, h: res.h,
+    displayPx: Number(msg.displayPx) || 0,
+    ms: Math.round(ms)
+  });
+  if (verdictLog.length > LOG_MAX) verdictLog.splice(0, verdictLog.length - LOG_MAX);
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return false;
+  if (msg.type === 'log') {
+    sendResponse(verdictLog.slice());
+    if (msg.clear) verdictLog.length = 0;
+    return false;
+  }
   if (msg.type === 'verify') {
+    const t0 = performance.now();
     handleVerify(msg.url, msg.mode, msg.displayPx).then(
-      (res) => sendResponse({
+      (res) => (logVerdict(msg, res, performance.now() - t0), sendResponse({
         ok: res.ok,
         reason: res.reason,
         dataUrl: res.ok ? res.dataUrl : undefined,
         w: res.w,
         h: res.h,
         score: res.score
-      }),
+      })),
       () => sendResponse(blocked('error'))
     );
     return true;
