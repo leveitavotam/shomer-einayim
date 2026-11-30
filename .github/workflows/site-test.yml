@@ -1,0 +1,83 @@
+# בדיקת אתרים אוטומטית (D23, D26).
+# רץ כאן, במאגר הציבורי (דקות Actions חינם), אבל:
+#  * רשימת האתרים נקראת מהמאגר הפרטי shomer-einayim-reports
+#  * כל התוצאות (צילומי מסך, דוחות) נכתבות **רק** למאגר הפרטי, לענף results, בלי היסטוריה
+#  * אין כאן artifacts ושום קובץ תוצאה לא נשמר במאגר הציבורי
+# הגישה למאגר הפרטי: הסוד REPORTS_TOKEN (מפתח מוגבל: Contents read/write למאגר התוצאות בלבד).
+# הפעלה ידנית בלבד (workflow_dispatch) – רק בעל המאגר יכול להפעיל; סודות לא נחשפים ל-PR ממאגרים אחרים.
+name: site-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      sites:
+        description: 'כתובות מופרדות ברווח (ריק = sites.txt במאגר הפרטי)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-test
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+
+      - name: Read site list from private repo
+        uses: actions/checkout@v4
+        with:
+          repository: leveitavotam/shomer-einayim-reports
+          ref: main
+          token: ${{ secrets.REPORTS_TOKEN }}
+          path: reports
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build extension with real models
+        working-directory: src
+        run: |
+          npm install --no-audit --no-fund
+          npm run fetch-assets
+          npx playwright-core install --with-deps chromium
+
+      - name: Visit sites
+        working-directory: src
+        env:
+          SITES: ${{ inputs.sites }}
+        run: node tools/site-test/run.mjs --out=../out --sites-file=../reports/sites.txt --sites="$SITES"
+
+      - name: Second opinion (DETR)
+        working-directory: src
+        run: |
+          npm install --no-save --no-audit --no-fund @huggingface/transformers
+          node tools/site-test/second-opinion.mjs --out=../out --quiet
+
+      - name: Push results to private repo (orphan branch, force)
+        if: always()
+        env:
+          TOKEN: ${{ secrets.REPORTS_TOKEN }}
+        run: |
+          mkdir -p out
+          cd out
+          echo "run: ${{ github.run_id }} (public repo) · src: $(git -C ../src rev-parse --short HEAD)" > RUN.txt
+          git init -q
+          git checkout -q -b results
+          git add -A
+          git -c user.name="site-test" -c user.email="site-test@users.noreply.github.com" commit -q -m "site-test run ${{ github.run_id }}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/leveitavotam/shomer-einayim-reports.git" results
+          echo "results pushed to the private repo (branch: results)"
+
+      - name: Remove local results
+        if: always()
+        run: rm -rf out

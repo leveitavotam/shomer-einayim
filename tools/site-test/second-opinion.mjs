@@ -121,4 +121,6 @@ lines.splice(5, 0, `- **סיכום:** ${totals.checked} נבדקו, ${totals.app
 report.totals = totals;
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
 writeFileSync(path.join(out, 'summary.md'), lines.join('\n'));
-console.log(lines.slice(0, 8).join('\n'));
+// --quiet: ביומן הציבורי של Actions מדפיסים רק מספרים, בלי כתובות
+if (process.argv.includes('--quiet')) console.log(JSON.stringify(totals));
+else console.log(lines.slice(0, 8).join('\n'));
