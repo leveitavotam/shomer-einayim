@@ -7,6 +7,17 @@ import { FilesetResolver, ObjectDetector, FaceDetector } from './vendor/mediapip
 import { sniffFormat, isAnimated } from './lib/formats.js';
 import { POLICY, tilesFor, decide } from './lib/policy.js';
 
+// MediaPipe כותב הודעות מידע פנימיות (למשל "OpenGL error checking is disabled")
+// שמופיעות בדף השגיאות של התוסף ומבלבלות. מסננים רק אותן.
+const NOISE = /gl_context\.cc|OpenGL error checking is disabled|Created TensorFlow Lite XNNPACK delegate/;
+for (const level of ['warn', 'error', 'log', 'info']) {
+  const orig = console[level].bind(console);
+  console[level] = (...args) => {
+    if (args.length && typeof args[0] === 'string' && NOISE.test(args[0])) return;
+    orig(...args);
+  };
+}
+
 const state = {
   modelReady: false,
   error: null,
@@ -157,9 +168,13 @@ function toDataUrl(bytes, mime) {
   });
 }
 
-async function check(url) {
-  await ready;
-  if (!state.modelReady) return blocked('model-not-ready');
+// mode: 'filter' – בדיקה מלאה; 'block-all' – רק מידות (לתמונה החלופית), תמיד חסום.
+// כל תשובת חסימה כוללת w/h כשהם ידועים, כדי שהתמונה החלופית תהיה באותו גודל.
+async function check(url, mode) {
+  if (mode !== 'block-all') {
+    await ready;
+    if (!state.modelReady) return blocked('model-not-ready');
+  }
 
   let bytes;
   try {
@@ -170,14 +185,21 @@ async function check(url) {
 
   const fmt = sniffFormat(bytes);
   if (fmt.kind === 'unknown') return blocked('unknown-format');
-  if (isAnimated(bytes, fmt.kind)) return blocked('animated');
 
   let decoded;
   try {
-    decoded = await decode(bytes, fmt.mime);
+    decoded = await decode(bytes, fmt.mime);   // לתמונה מונפשת – הפריים הראשון, רק לצורך מידות
   } catch (_) {
     return blocked('decode');
   }
+  const dims = { w: decoded.w, h: decoded.h };
+  const done = (v) => {
+    if (decoded.source.close) decoded.source.close();
+    return { ...v, ...dims };
+  };
+
+  if (mode === 'block-all') return done(blocked('block-all'));
+  if (isAnimated(bytes, fmt.kind)) return done(blocked('animated'));
 
   let verdict;
   if (decoded.w <= POLICY.tinySizePx && decoded.h <= POLICY.tinySizePx) {
@@ -191,36 +213,43 @@ async function check(url) {
       verdict = blocked('detect-error');
     }
   }
-  if (decoded.source.close) decoded.source.close();
-  if (!verdict.ok) return verdict;
+  if (!verdict.ok) return done(verdict);
 
   const dataUrl = url.startsWith('data:') ? url : await toDataUrl(bytes, fmt.mime);
-  return { ok: true, reason: verdict.reason, dataUrl };
+  return done({ ok: true, reason: verdict.reason, dataUrl });
 }
 
-async function handleVerify(url) {
+async function handleVerify(url, mode) {
   if (typeof url !== 'string' || !url) return blocked('bad-url');
-  const hit = cacheGet(url);
+  mode = mode === 'block-all' ? 'block-all' : 'filter';
+  const key = mode + '|' + url;
+  const hit = cacheGet(key);
   if (hit) return hit;
-  if (inflight.has(url)) return inflight.get(url);
-  const p = check(url).then((res) => {
+  if (inflight.has(key)) return inflight.get(key);
+  const p = check(url, mode).then((res) => {
     state.checked++;
     if (res.ok) state.approved++; else state.blocked++;
     const key = res.reason.split(':')[0];
     state.reasons[key] = (state.reasons[key] || 0) + 1;
     // שגיאות זמניות (רשת, מודל לא מוכן) לא נשמרות במטמון
-    if (res.ok || ['person', 'face', 'animated', 'unknown-format'].includes(res.reason)) cachePut(url, res);
+    if (res.ok || ['person', 'face', 'animated', 'unknown-format', 'block-all'].includes(res.reason)) cachePut(key, res);
     return res;
-  }).finally(() => inflight.delete(url));
-  inflight.set(url, p);
+  }).finally(() => inflight.delete(key));
+  inflight.set(key, p);
   return p;
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return false;
   if (msg.type === 'verify') {
-    handleVerify(msg.url).then(
-      (res) => sendResponse({ ok: res.ok, reason: res.reason, dataUrl: res.ok ? res.dataUrl : undefined }),
+    handleVerify(msg.url, msg.mode).then(
+      (res) => sendResponse({
+        ok: res.ok,
+        reason: res.reason,
+        dataUrl: res.ok ? res.dataUrl : undefined,
+        w: res.w,
+        h: res.h
+      }),
       () => sendResponse(blocked('error'))
     );
     return true;

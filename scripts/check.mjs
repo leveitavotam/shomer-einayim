@@ -17,6 +17,7 @@ refs.add(manifest.background.service_worker);
 refs.add(manifest.action.default_popup);
 for (const cs of manifest.content_scripts) for (const f of [...(cs.js || []), ...(cs.css || [])]) refs.add(f);
 for (const r of manifest.declarative_net_request.rule_resources) refs.add(r.path);
+for (const f of Object.values(manifest.chrome_url_overrides || {})) refs.add(f);
 refs.add('offscreen.html');
 refs.add('offscreen.js');
 if (!skipAssets) {

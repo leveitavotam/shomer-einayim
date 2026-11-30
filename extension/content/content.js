@@ -165,17 +165,25 @@ object {
     requestTokens.set(img, token);
     const res = await verify(url);
     if (requestTokens.get(img) !== token) return;   // בינתיים התמונה השתנתה
-    if (!res || res.ok !== true || typeof res.dataUrl !== 'string') return;
+    if (res && res.ok === true && typeof res.dataUrl === 'string') {
+      // נעיצה: מציגים בדיוק את הבייטים שנבדקו
+      pin(img, res.dataUrl, 'img');
+    } else {
+      // נחסמה (או שהבדיקה נכשלה): תמונה חלופית שלנו, באותו גודל טבעי של המקור
+      const w = res && Number(res.w), h = res && Number(res.h);
+      pin(img, globalThis.__shomerPlaceholder(w, h), 'placeholder');
+    }
+  }
 
-    // נעיצה: מציגים בדיוק את הבייטים שנבדקו
+  function pin(img, src, kind) {
     const parent = img.parentElement;
     if (parent && parent.tagName === 'PICTURE') {
       for (const s of parent.querySelectorAll(':scope > source[srcset]')) s.removeAttribute('srcset');
     }
     img.removeAttribute('srcset');
     img.removeAttribute('sizes');
-    img.setAttribute('src', res.dataUrl);
-    approve(img, res.dataUrl, 'img');
+    img.setAttribute('src', src);
+    approve(img, src, kind);
   }
 
   // ---------------------------------------------------------------- svg בתוך הדף

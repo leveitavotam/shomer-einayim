@@ -25,6 +25,11 @@ async function refresh() {
   $('checked').textContent = s.checked ?? '–';
   $('approved').textContent = s.approved ?? '–';
   $('blocked').textContent = s.blocked ?? '–';
+  const sg = $('suggest');
+  if (s.searchSuggestions) {
+    sg.textContent = s.searchSuggestions.off ? 'כבויות' : 'פעילות!';
+    sg.className = s.searchSuggestions.off ? 'ok' : 'bad';
+  }
   const mode = s.mode || 'filter';
   for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === mode;
 }

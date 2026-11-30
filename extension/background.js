@@ -25,9 +25,11 @@ async function getMode() {
 }
 
 async function handleVerify(url) {
-  if ((await getMode()) === 'block-all') return { ok: false, reason: 'block-all' };
+  // גם במצב "חסימה מלאה" פונים למנוע – רק כדי לקבל את מידות התמונה לתמונה החלופית.
+  const mode = await getMode();
   await ensureOffscreen();
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url });
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode });
+  if (res && mode === 'block-all') { res.ok = false; delete res.dataUrl; }   // חגורת ביטחון
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
 }
 
@@ -43,7 +45,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     (async () => {
       await ensureOffscreen();
       const status = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'status' });
-      return { ...(status || {}), mode: await getMode() };
+      return { ...(status || {}), mode: await getMode(), searchSuggestions: await searchSuggestionsStatus() };
     })().then(sendResponse, (e) => sendResponse({ error: String(e) }));
     return true;
   }
@@ -72,15 +74,36 @@ async function protectOpenTabs() {
     if (!tab.id || !tab.url || !/^(https?|file):/.test(tab.url)) continue;
     const target = { tabId: tab.id, allFrames: true };
     chrome.scripting.insertCSS({ target, files: ['content/hide.css'], origin: 'USER' }).catch(() => {});
-    chrome.scripting.executeScript({ target, files: ['content/content.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/content.js'] }).catch(() => {});
+  }
+}
+
+// הצעות החיפוש של גוגל בשורת הכתובת מציגות תמונות (ממשק של כרום – התוסף לא יכול לסנן אותן).
+// לכן מכבים אותן. כל עוד התוסף מותקן, ההגדרה נשלטת ע"י התוסף ולא ניתנת לשינוי ידני.
+async function disableSearchSuggestions() {
+  try {
+    await chrome.privacy.services.searchSuggestEnabled.set({ value: false });
+  } catch (e) {
+    console.warn('[shomer-einayim] searchSuggestEnabled', e);
+  }
+}
+
+async function searchSuggestionsStatus() {
+  try {
+    const d = await chrome.privacy.services.searchSuggestEnabled.get({});
+    return { off: d.value === false, controlled: d.levelOfControl === 'controlled_by_this_extension' };
+  } catch (_) {
+    return { off: false, controlled: false };
   }
 }
 
 chrome.runtime.onInstalled.addListener(() => {
+  disableSearchSuggestions();
   ensureOffscreen().catch(() => {});
   protectOpenTabs().catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  disableSearchSuggestions();
   ensureOffscreen().catch(() => {});
 });

@@ -42,7 +42,15 @@ offscreen.js (מסמך נסתר של התוסף)
       ▼
 content.js: מסיר srcset/sizes (וגם srcset של <source> ב-<picture>),
             קובע src=dataUrl, מוסיף data-shomer-ok → ה-CSS מציג
+            נחסם? → src = תמונה חלופית (content/placeholder.js) באותן מידות w×h
+                    שהמנוע מחזיר, עם סמל וכיתוב "התמונה נחסמה"
 ```
+
+במצב "חסימה מלאה" המנוע מוריד ומפענח רק כדי להחזיר מידות; המודל לא רץ, ו-background.js מוודא ok:false.
+
+### מחוץ לדפי האינטרנט
+- **שורת הכתובת:** `background.js` מכבה את `chrome.privacy.services.searchSuggestEnabled` (D14).
+- **לשונית חדשה:** `newtab/` מחליף את הדף של גוגל (D15).
 
 ### svg שמוטמע בדף
 - קטן מ-24×24 פיקסלים בשני הממדים: אייקון, מאושר בלי בדיקה (ואם יגדל, האישור מתבטל).
@@ -52,13 +60,15 @@ content.js: מסיר srcset/sizes (וגם srcset של <source> ב-<picture>),
 
 ```
 extension/
-  manifest.json          MV3; הרשאות: declarativeNetRequest, offscreen, scripting, webNavigation, storage
+  manifest.json          MV3; הרשאות: declarativeNetRequest, offscreen, scripting, webNavigation, storage, privacy, search
   background.js          ניתוב הודעות, CSS ברמת USER, הגנה על לשוניות פתוחות בהתקנה
   offscreen.html/.js     מנוע הבדיקה (MediaPipe Tasks Vision, ‏WASM, ‏CPU)
   lib/formats.js         זיהוי פורמט ואנימציה (נבדק ב-tests/)
   lib/policy.js          ספים, חלוקה לאזורים, החלטה (נבדק ב-tests/)
   content/hide.css       כללי ההסתרה
+  content/placeholder.js יצירת התמונה החלופית (SVG) לתמונה חסומה
   content/content.js     מציאת תמונות, בקשת בדיקה, נעיצה, ביטול אישור
+  newtab/                דף לשונית חדשה נקי
   content/main-world.js  פתיחת Shadow DOM והודעה עליו
   rules/*.json           כללי רשת (declarativeNetRequest)
   popup/                 חלון מצב + בחירת מצב (סינון / חסימה מלאה)

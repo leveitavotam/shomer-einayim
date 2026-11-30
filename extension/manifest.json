@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "שומר עיניים",
   "short_name": "Shomer Einayim",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "מסתיר את כל התמונות באתרים ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -10,26 +10,41 @@
     "offscreen",
     "scripting",
     "webNavigation",
-    "storage"
+    "storage",
+    "privacy",
+    "search"
   ],
-  "host_permissions": ["<all_urls>"],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content/main-world.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/main-world.js"
+      ],
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": true,
       "world": "MAIN"
     },
     {
-      "matches": ["<all_urls>"],
-      "css": ["content/hide.css"],
-      "js": ["content/content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "css": [
+        "content/hide.css"
+      ],
+      "js": [
+        "content/placeholder.js",
+        "content/content.js"
+      ],
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": true
@@ -37,8 +52,16 @@
   ],
   "declarative_net_request": {
     "rule_resources": [
-      { "id": "block_page_images", "enabled": true, "path": "rules/block-images.json" },
-      { "id": "block_ads", "enabled": true, "path": "rules/block-ads.json" }
+      {
+        "id": "block_page_images",
+        "enabled": true,
+        "path": "rules/block-images.json"
+      },
+      {
+        "id": "block_ads",
+        "enabled": true,
+        "path": "rules/block-ads.json"
+      }
     ]
   },
   "action": {
@@ -47,5 +70,8 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "chrome_url_overrides": {
+    "newtab": "newtab/newtab.html"
   }
 }
