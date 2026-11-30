@@ -92,7 +92,11 @@ def fetch(item):
         headers = {'user-agent': UA}
         if item.get('page'):
             headers['referer'] = item['page']
-        r = requests.get(item['url'], headers=headers, timeout=20)
+        for attempt in range(5):                       # ויקישיתוף מגביל קצב (429) – מנסים שוב בהמתנה גדלה
+            r = requests.get(item['url'], headers=headers, timeout=20)
+            if r.status_code not in (429, 503):
+                break
+            time.sleep(2 + attempt * 3)
         r.raise_for_status()
         img = Image.open(io.BytesIO(r.content))
         img.load()
@@ -278,10 +282,11 @@ def main():
     a = ap.parse_args()
 
     items = load_items(a.commons, a.sites, a.max)
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(3) as ex:
         items = list(ex.map(fetch, items))
+    failed = sum(1 for i in items if 'err' in i)
     items = [i for i in items if 'img' in i]
-    print(json.dumps({'images': len(items), 'commons': sum(i['set'] == 'commons' for i in items),
+    print(json.dumps({'failed': failed, 'images': len(items), 'commons': sum(i['set'] == 'commons' for i in items),
                       'sites': sum(i['set'] == 'sites' for i in items)}))
 
     cands, errors = [], {}
