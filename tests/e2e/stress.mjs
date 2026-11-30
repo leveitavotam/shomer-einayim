@@ -9,10 +9,13 @@ const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { chromium } = require(arg('playwright', 'playwright-core'));
 const ext = path.join(here, '..', '..', 'extension');
+// לא headless-shell (לא טוען תוספים): כרום מלא, כמו ב-run.mjs
+let chromePath = arg('chrome', process.env.CHROME_PATH || '');
+if (!chromePath) { try { chromePath = chromium.executablePath(); } catch (_) { /* ignore */ } }
 const html = fs.readFileSync(path.join(here, 'stress.html'));
 const server = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(html); });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'st-')), { executablePath: arg('chrome', undefined), headless: true,
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'st-')), { executablePath: chromePath || undefined, headless: true,
   args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox'] });
 const page = await ctx.newPage();
 const t0 = Date.now();
