@@ -5,6 +5,8 @@
 //  3. בהתקנה – להחיל את הסינון גם על לשוניות שכבר פתוחות.
 
 import { SITE_DEFAULTS, normalizeHost, baseDomain, localDecision, dohBlocked } from './lib/sites.js';
+import './content/textfilter-lib.js';   // מגדיר את globalThis.__shomerText (לחסימת חיפושים, D34)
+const T = globalThis.__shomerText;
 
 const OFFSCREEN_PATH = 'offscreen.html';
 let creating = null;
@@ -218,7 +220,8 @@ chrome.storage.onChanged.addListener((ch) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.type !== 'shomer:siteCheck') return false;
-  checkSite(msg.host).then(async (d) => {
+  const search = sender.frameId === 0 ? searchBlocked(msg.url) : null;
+  (search ? Promise.resolve(search) : checkSite(msg.host)).then(async (d) => {
     sendResponse({ verdict: d.verdict, reason: d.reason });
     if (d.verdict === 'block' && sender.tab && sender.tab.id != null && sender.frameId === 0) {
       await chrome.tabs.update(sender.tab.id, { url: blockedPage(msg.url, d.reason) });
@@ -229,3 +232,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(() => { syncSiteRules(); });
 chrome.runtime.onStartup.addListener(() => { syncSiteRules(); });
+
+// ---- חסימת חיפושים (D34) ----
+// חיפוש שמכיל מילה מובהקת (או "מין" במשמעות מינית) ← דף החסימה, לפני שהתוצאות נטענות.
+// שלוש נקודות בדיקה: לפני הניווט, שינוי כתובת בלי טעינה (גוגל/יוטיוב), והבדיקה של site.js (הדף מוסתר עד התשובה).
+let textCompiled = T.compile(T.DEFAULTS);
+let textEnabled = true;
+function loadTextSettings(v) {
+  try {
+    textCompiled = T.compile(v || T.DEFAULTS);
+    textEnabled = !v || v.enabled !== false;
+  } catch (_) { textCompiled = T.compile(T.DEFAULTS); textEnabled = true; }
+}
+chrome.storage.local.get('textFilter').then((v) => loadTextSettings(v.textFilter), () => {});
+chrome.storage.onChanged.addListener((ch) => { if (ch.textFilter) loadTextSettings(ch.textFilter.newValue); });
+
+function searchBlocked(url) {
+  if (!textEnabled || !url) return null;
+  const q = T.searchQuery(url);
+  if (!q) return null;
+  const d = T.decideQuery(q, textCompiled);
+  return d.action === 'hide' ? { verdict: 'block', reason: 'search' } : null;
+}
+
+function onSearchNav({ tabId, frameId, url }) {
+  if (frameId !== 0 || !searchBlocked(url)) return;
+  chrome.tabs.update(tabId, { url: blockedPage(url, 'search') }).catch(() => {});
+}
+chrome.webNavigation.onBeforeNavigate.addListener(onSearchNav);
+chrome.webNavigation.onHistoryStateUpdated.addListener(onSearchNav);
+chrome.webNavigation.onReferenceFragmentUpdated.addListener(onSearchNav);
+
+// בעדכון גרסה: מילים חדשות מברירת המחדל נוספות גם למי שכבר שמר רשימות משלו
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== 'update') return;
+  try {
+    const { textFilter } = await chrome.storage.local.get('textFilter');
+    if (textFilter) await chrome.storage.local.set({ textFilter: T.mergeSettings(textFilter, T.DEFAULTS) });
+  } catch (_) { /* ignore */ }
+});

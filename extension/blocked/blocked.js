@@ -12,14 +12,36 @@ const WHY = {
   'family-dns': 'האתר מסווג כאתר תוכן למבוגרים בשירות סינון משפחתי.',
   name: 'שם האתר מעיד שהוא מיועד לתוכן לא צנוע.',
   'block-list': 'האתר ברשימת החסימה האישית.',
-  list: 'האתר נחסם בעבר (או נמצא ברשימת החסימה האישית).'
+  list: 'האתר נחסם בעבר (או נמצא ברשימת החסימה האישית).',
+  search: 'החיפוש מכיל מילה שאינה מתאימה. אם זו שאלה תורנית או טעות, אפשר לדווח.'
 };
-document.getElementById('host').textContent = host || '(לא ידוע)';
+const isSearch = reason === 'search';
+if (isSearch) {
+  // לא מציגים את מילות החיפוש עצמן
+  document.title = 'החיפוש נחסם – שומר עיניים';
+  document.getElementById('title').textContent = 'החיפוש נחסם';
+  document.getElementById('host').textContent = host || '';
+} else {
+  document.getElementById('host').textContent = host || '(לא ידוע)';
+}
 document.getElementById('why').textContent = WHY[reason] || '';
 
 document.getElementById('back').onclick = () => { if (history.length > 2) history.go(-2); else history.back(); };
 document.getElementById('report').onclick = async (e) => {
   const btn = e.currentTarget;
+  if (isSearch) {
+    // דיווח על חיפוש ← לרשימת דיווחי הטקסט (אישור בהגדרות מוסיף ביטוי חריג), לא לרשימת האתרים
+    const T = globalThis.__shomerText;
+    const { textFilter } = await chrome.storage.local.get('textFilter');
+    const query = T.searchQuery(url) || '';
+    const d = T.decideQuery(query, T.compile(textFilter || T.DEFAULTS));
+    const { textReports } = await chrome.storage.local.get({ textReports: [] });
+    textReports.push({ t: Date.now(), host, group: 'search', cat: d.cat || '', term: d.term || '', snippet: query.slice(0, 300), status: 'pending' });
+    await chrome.storage.local.set({ textReports: textReports.slice(-500) });
+    btn.textContent = 'דווח ✓ (ממתין לבדיקה בהגדרות)';
+    btn.disabled = true;
+    return;
+  }
   const { siteReports } = await chrome.storage.local.get({ siteReports: [] });
   siteReports.push({ t: Date.now(), host, url: url.slice(0, 300), reason, status: 'pending' });
   await chrome.storage.local.set({ siteReports: siteReports.slice(-500) });

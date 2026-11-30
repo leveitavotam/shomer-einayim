@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const ctx = vm.createContext({});
+const ctx = vm.createContext({ URL, URLSearchParams });
 vm.runInContext(readFileSync(new URL('../extension/content/textfilter-lib.js', import.meta.url), 'utf8'), ctx);
 const T = ctx.__shomerText;
 const C = T.compile(T.DEFAULTS);
@@ -97,4 +97,31 @@ test('ambiguous "מין": kind-sense earlier in the text does not cover a sexual
   const t = 'בחנות יש כל מיני מוצרים. בנוסף, נחשף סרטון מין שצולם במקום';
   assert.equal(T.decide(t, 'www.ynet.co.il', C).action, 'hide');
   assert.equal(T.decide('מין זה לא נושא לשיחה בכיתה, אמרה המורה', 'example.com', C).action, 'hide');
+});
+
+// D34: חסימת חיפושים ורשימה מחמירה במנועי חיפוש
+test('search engines: group, query extraction', () => {
+  for (const h of ['www.google.com', 'www.google.co.il', 'bing.com', 'duckduckgo.com', 'm.youtube.com']) assert.equal(T.siteGroup(h, C.sites), 'search', h);
+  assert.equal(T.siteGroup('google.evil.com', C.sites), 'other');
+  assert.equal(T.searchQuery('https://www.google.com/search?q=%D7%A4%D7%95%D7%A8%D7%A0%D7%95&safe=active'), 'פורנו');
+  assert.equal(T.searchQuery('https://www.youtube.com/results?search_query=abc'), 'abc');
+  assert.equal(T.searchQuery('https://duckduckgo.com/?q=hello+world&kp=1'), 'hello world');
+  assert.equal(T.searchQuery('https://www.google.com/maps'), null);
+  assert.equal(T.searchQuery('https://example.com/search?q=porn'), null);
+});
+
+test('search queries: explicit words blocked, Torah and ordinary questions allowed', () => {
+  for (const q of ['פורנו', 'סרטי סקס', 'Porn videos', 'XXX', 'סרטון מין', 'מין', 'אונס', 'pornhub', 'nude photos', 'בחורות סקסיות'])
+    assert.equal(T.decideQuery(q, C).action, 'hide', q);
+  for (const q of ['האונס והמפתה', 'אלא באונס פטור', 'כל מיני מאכלים', 'ארבעת המינים', 'כוי מין חיה או מין בהמה', 'Essex county',
+    'Sussex weather', 'מזג אוויר בירושלים', 'unisex shoes', 'מין במינו לא בטיל'])
+    assert.notEqual(T.decideQuery(q, C).action, 'hide', q);
+});
+
+test('English words are whole-word and case-insensitive on strict sites', () => {
+  assert.equal(T.decide('Watch PORN online', 'www.ynet.co.il', C).action, 'hide');
+  assert.equal(T.decide('Middlesex University report', 'www.ynet.co.il', C).action, 'none');
+  assert.equal(T.decide('sexton of the church', 'www.ynet.co.il', C).action, 'none');
+  // באתר רגיל (לא חדשות כלליות ולא מנוע חיפוש) הרשימה המחמירה לא פועלת
+  assert.equal(T.decide('Watch PORN online', 'example.com', C).action, 'none');
 });

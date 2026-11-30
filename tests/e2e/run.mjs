@@ -200,6 +200,25 @@ try {
   const gs = await visit('www.google.com', '/search?q=test');
   const echoed = await sp.textContent('#url').catch(() => '');
   if (!echoed.includes('safe=active')) { failures++; console.log('✗ safe search', echoed, gs.url); } else console.log('✓ safe search (safe=active)');
+  // חסימת חיפושים (D34)
+  const qExp = [['פורנו', true], ['xxx videos', true], ['סרטון מין', true], ['האונס והמפתה', false], ['כל מיני מאכלים', false], ['מזג אוויר', false]];
+  for (const [q, want] of qExp) {
+    const r = await visit('www.google.com', '/search?q=' + encodeURIComponent(q));
+    const okWhy = !want || r.url.includes('r=search');
+    if (r.blocked !== want || !okWhy || (!want && r.pending)) { failures++; console.log(`✗ search "${q}": ${JSON.stringify(r)}`); }
+    else console.log(`✓ search "${q}" ${want ? 'blocked' : 'allowed'}`);
+  }
+  // בתוך דף התוצאות, שינוי כתובת בלי טעינה (כמו בגוגל/יוטיוב)
+  await visit('www.google.com', '/search?q=test');
+  await sp.evaluate(() => history.pushState({}, '', '/search?q=' + encodeURIComponent('porn')));
+  await sp.waitForTimeout(1500);
+  if (!sp.url().includes('/blocked/')) { failures++; console.log('✗ search via pushState not blocked', sp.url()); } else console.log('✓ search via pushState blocked');
+  // דיווח מדף החסימה ← דיווחי טקסט
+  await sp.click('#report').catch(() => {});
+  await sp.waitForTimeout(500);
+  const trep = await sw.evaluate(async () => (await chrome.storage.local.get({ textReports: [] })).textReports);
+  if (!trep.some((r) => r.group === 'search' && r.status === 'pending')) { failures++; console.log('✗ search report', JSON.stringify(trep)); }
+  else console.log('✓ search report saved to text reports');
   await sp.close();
 
   // ---------------- סינון טקסט (D29/D30)

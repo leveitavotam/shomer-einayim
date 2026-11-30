@@ -35,7 +35,14 @@
       },
       strict: {
         'תוכן מיני': ['פורנוגרפיה', 'פורנו', 'זנות', 'זונה', 'זונות', 'סחר בנשים', 'בית בושת', 'נערות ליווי',
-          'פדופיל', 'פדופיליה', 'יחסי מין', 'קיים יחסים', 'יחסים אינטימיים', 'רומן אסור', 'עירום', 'עירומה']
+          'פדופיל', 'פדופיליה', 'יחסי מין', 'קיים יחסים', 'יחסים אינטימיים', 'רומן אסור', 'עירום', 'עירומה',
+          'סקס', 'סקסי', 'סקסית', 'סקסיים', 'סקסיות', 'פורנוגרפי', 'פורנוגרפית', 'פורנוגרפיים', 'ארוטי', 'ארוטית',
+          'ארוטיקה', 'ארוטיים', 'חשפנות', 'חשפנית', 'חשפניות', 'חשפן', 'אונליפאנס', 'פורנהאב'],
+        // באנגלית: מילה שלמה בלבד (Essex/Sussex לא נתפסים), בלי הבדל בין אותיות גדולות לקטנות
+        'תוכן מיני (אנגלית)': ['porn', 'porno', 'pornography', 'pornographic', 'pornhub', 'xvideos', 'xnxx', 'xhamster',
+          'redtube', 'youporn', 'brazzers', 'xxx', 'onlyfans', 'sex', 'sexy', 'sexual', 'sexuality', 'nude', 'nudes',
+          'nudity', 'naked', 'hentai', 'nsfw', 'erotic', 'erotica', 'stripper', 'strippers', 'striptease', 'milf',
+          'boobs', 'camgirl', 'camgirls', 'playboy', 'escort', 'escorts', 'hookup', 'fetish', 'lingerie', 'bikini']
       }
     },
     // ביטויים מהמקורות: אם המילה מופיעה בתוכם – לא נחסם
@@ -105,11 +112,16 @@
     { cat: 'תוכן מיני', forms: ['מינית', 'מיניות', 'מיניים'] }
   ];
 
+  // מנועי חיפוש: דפי התוצאות מקבלים את הרשימה המחמירה (כמו חדשות כלליות)
+  const SEARCH_HOST = /^(?:[a-z0-9-]+\.)*(?:google\.(?:[a-z]{2,3}|co\.[a-z]{2}|com\.[a-z]{2})|bing\.com|duckduckgo\.com|youtube\.com|search\.yahoo\.com|yandex\.(?:[a-z]{2,3}|com\.[a-z]{2})|ecosia\.org|search\.brave\.com|startpage\.com)$/;
+  const STRICT_GROUPS = new Set(['general', 'search']);
+
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
   /** מילה עברית "שלמה": אות עברית אסורה לפני ואחרי (מלבד התחילית) */
   function formRegex(form) {
     const body = form.trim().split(/\s+/).map(escapeRe).join('\\s+');
+    if (/[a-z]/i.test(form)) return `(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`;   // אנגלית: מילה שלמה
     return `(?<![${HEB}])${PREFIX}${body}(?![${HEB}])`;
   }
 
@@ -121,7 +133,7 @@
       lists[level] = [];
       for (const [cat, forms] of Object.entries((s.words && s.words[level]) || {})) {
         const clean = forms.map((f) => String(f).trim()).filter(Boolean);
-        if (clean.length) lists[level].push({ cat, re: new RegExp(clean.map(formRegex).join('|'), 'u') });
+        if (clean.length) lists[level].push({ cat, re: new RegExp(clean.map(formRegex).join('|'), 'iu') });
       }
     }
     const ambiguous = AMBIGUOUS.map((a) => ({
@@ -140,7 +152,7 @@
       // מסנן מהיר: אם אף מילה לא מופיעה – לא צריך שום בדיקה נוספת
       ambiguous,
       any: new RegExp([...lists.regular, ...lists.strict].map((l) => l.re.source)
-        .concat(ambiguous.map((a) => a.re.source)).join('|') || '(?!)', 'u')
+        .concat(ambiguous.map((a) => a.re.source)).join('|') || '(?!)', 'iu')
     };
   }
 
@@ -148,6 +160,7 @@
     const h = String(hostname || '').toLowerCase().replace(/^www\./, '');
     const inList = (list) => (list || []).some((d) => h === d || h.endsWith('.' + d));
     if (inList(sites.torah)) return 'torah';
+    if (SEARCH_HOST.test(h)) return 'search';
     if (inList(sites.general)) return 'general';
     if (inList(sites.haredi)) return 'haredi';
     return 'other';
@@ -223,11 +236,11 @@
    * ההחלטה לקטע טקסט (פסקה/כרטיס/כתבה).
    * @returns {{action:'none'|'hide'|'exempt', cat?, term?, why?, group, torah?}}
    */
-  function decide(text, hostname, compiled) {
+  function decide(text, hostname, compiled, groupOverride) {
     const c = compiled;
-    const group = siteGroup(hostname, c.sites);
+    const group = groupOverride || siteGroup(hostname, c.sites);
     if (!c.any.test(text)) return { action: 'none', group };
-    const levels = group === 'general' ? ['regular', 'strict'] : ['regular'];
+    const levels = STRICT_GROUPS.has(group) ? ['regular', 'strict'] : ['regular'];
     let hit = null;
     for (const lv of levels) {
       for (const l of c.lists[lv]) {
@@ -256,9 +269,30 @@
       }
     }
     const ts = torahScore(text);
-    const need = c.torahThreshold + (group === 'general' ? 1 : 0);
+    const need = c.torahThreshold + (STRICT_GROUPS.has(group) ? 1 : 0);
     if (ts >= need) return { action: 'exempt', why: 'torah-style', torah: ts, group, ...hit };
     return { action: 'hide', group, torah: ts, ...hit };
+  }
+
+  /** אם הכתובת היא דף תוצאות חיפוש – מחזיר את מילות החיפוש, אחרת null */
+  function searchQuery(url) {
+    let u;
+    try { u = new URL(url); } catch (_) { return null; }
+    const h = u.hostname.toLowerCase();
+    if (!SEARCH_HOST.test(h)) return null;
+    const params = [u.searchParams];
+    if (u.hash.length > 1) params.push(new URLSearchParams(u.hash.slice(1)));   // גוגל לפעמים: #q=
+    const keys = /youtube\.com$/.test(h) ? ['search_query', 'q'] : /yahoo\.com$/.test(h) ? ['p', 'q'] : /yandex\./.test(h) ? ['text'] : ['q', 'query'];
+    const out = [];
+    for (const p of params) for (const k of keys) { const v = p.get(k); if (v && v.trim()) out.push(v.trim()); }
+    return out.length ? out.join(' ') : null;
+  }
+
+  /** האם לחסום חיפוש? (רשימה מחמירה + מילים דו-משמעיות; ביטויים חריגים ושאלה תורנית ← לא) */
+  function decideQuery(query, compiled) {
+    const q = String(query || '').replace(/[+_]/g, ' ').slice(0, 500);
+    if (!q.trim()) return { action: 'none', group: 'search' };
+    return decide(q, '', compiled, 'search');
   }
 
   /** מיזוג רשימות בייבוא: איחוד בלי כפילויות */
@@ -274,5 +308,5 @@
     return out;
   }
 
-  globalThis.__shomerText = { DEFAULTS, compile, decide, siteGroup, torahScore, mergeSettings };
+  globalThis.__shomerText = { DEFAULTS, compile, decide, decideQuery, searchQuery, siteGroup, torahScore, mergeSettings };
 })();
