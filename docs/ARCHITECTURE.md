@@ -1,0 +1,81 @@
+# ארכיטקטורה
+
+## עיקרון היסוד
+
+**חסום אלא אם אושר (fail-closed).** כל רכיב שנכשל (רשת, פענוח, מודל, הודעה שלא הגיעה) משאיר את התמונה מוסתרת. אין בקוד שום מסלול שבו שגיאה גורמת להצגה.
+
+## שכבות ההגנה
+
+| # | שכבה | קובץ | מה היא עוצרת |
+|---|---|---|---|
+| 1 | חסימת פרסומות ברמת הרשת | `extension/rules/block-ads.json` | פרסומות מרשתות מוכרות (כל סוגי הבקשות) |
+| 2 | חסימת טעינת תמונות ע"י הדף | `extension/rules/block-images.json` | כל בקשת `image`/`object` של הדף: `<img>`, רקעי CSS, `content:url()`, `<image>` ב-SVG ועוד |
+| 3 | הסתרה ב-CSS (רמת author) | `extension/content/hide.css` דרך ה-manifest | מסתיר img/svg/input-image עד אישור; וידאו/canvas/embed/object תמיד; מבטל background-image |
+| 4 | אותו CSS ברמת USER | `background.js` (`insertCSS origin:'USER'`) | גובר גם על `!important` של האתר |
+| 5 | CSS בתוך Shadow DOM | `content/main-world.js` + `content.js` | רכיבים שה-CSS הרגיל לא חודר אליהם |
+| 6 | בדיקה במודל + נעיצה | `content.js` → `background.js` → `offscreen.js` | רק תמונה שנבדקה מוצגת, ובדיוק מה שנבדק |
+| 7 | ביטול אישור בשינוי | `content.js` (MutationObserver) | אתר שמחליף src/srcset או משנה svg אחרי האישור |
+
+## זרימת בדיקה של תמונה
+
+```
+דף אינטרנט
+  <img src=X>  ← מוסתר ע"י CSS; הטעינה של הדף נחסמת ברשת
+      │
+content.js: מוצא את התמונה, קובע כתובת (currentSrc / srcset הגדול / src)
+      │  (כתובת blob: נקראת כאן והופכת ל-data:)
+      ▼  chrome.runtime.sendMessage({type:'shomer:verify', url})
+background.js (service worker)
+      │  מצב "חסימה מלאה"? → ok:false
+      │  ensureOffscreen()
+      ▼  sendMessage({target:'offscreen', type:'verify', url})
+offscreen.js (מסמך נסתר של התוסף)
+      ├ מטמון לפי כתובת (LRU, ‏64MB)
+      ├ fetch (עם cookies; הרשאות התוסף עוקפות CORS) – עד 12MB, 20 שניות
+      ├ זיהוי פורמט לפי הבייטים (lib/formats.js) – לא מוכר → חסום
+      ├ מונפש (GIF/APNG/WebP/AVIF/SVG עם אנימציה) → חסום
+      ├ פענוח → קטן מ-24×24 → מאושר בלי מודל
+      ├ ציור על רקע לבן; התמונה כולה + אזורים חופפים (lib/policy.js: tilesFor)
+      ├ EfficientDet-Lite0 (category=person, סף 0.12) → אדם → חסום
+      ├ BlazeFace (סף 0.3) → פנים → חסום
+      └ מאושר → מחזיר dataUrl של הבייטים שנבדקו
+      ▼
+content.js: מסיר srcset/sizes (וגם srcset של <source> ב-<picture>),
+            קובע src=dataUrl, מוסיף data-shomer-ok → ה-CSS מציג
+```
+
+### svg שמוטמע בדף
+- קטן מ-24×24 פיקסלים בשני הממדים: אייקון, מאושר בלי בדיקה (ואם יגדל, האישור מתבטל).
+- גדול יותר: מומר לתמונה (XMLSerializer → data:image/svg+xml) ונבדק באותו מנוע. כל שינוי בתוכן ה-svg מבטל את האישור ושולח לבדיקה מחדש.
+
+## קבצים
+
+```
+extension/
+  manifest.json          MV3; הרשאות: declarativeNetRequest, offscreen, scripting, webNavigation, storage
+  background.js          ניתוב הודעות, CSS ברמת USER, הגנה על לשוניות פתוחות בהתקנה
+  offscreen.html/.js     מנוע הבדיקה (MediaPipe Tasks Vision, ‏WASM, ‏CPU)
+  lib/formats.js         זיהוי פורמט ואנימציה (נבדק ב-tests/)
+  lib/policy.js          ספים, חלוקה לאזורים, החלטה (נבדק ב-tests/)
+  content/hide.css       כללי ההסתרה
+  content/content.js     מציאת תמונות, בקשת בדיקה, נעיצה, ביטול אישור
+  content/main-world.js  פתיחת Shadow DOM והודעה עליו
+  rules/*.json           כללי רשת (declarativeNetRequest)
+  popup/                 חלון מצב + בחירת מצב (סינון / חסימה מלאה)
+  vendor/  models/       ← נוצרים בבנייה, לא בגיט
+scripts/
+  fetch-assets.mjs       מעתיק MediaPipe מ-node_modules ומוריד מודלים
+  check.mjs              בדיקת שלמות (--no-assets לדלג על קבצים שמורדים)
+  package.mjs            zip ל-dist/
+tests/                   node:test – לא דורש דפדפן או אינטרנט
+.github/workflows/build.yml
+```
+
+## המודלים
+
+| קובץ בתוסף | מודל | מקור | רישיון |
+|---|---|---|---|
+| `models/object_detector.tflite` | EfficientDet-Lite0 float32, קלט 320×320, ‏COCO | MediaPipe (Hugging Face: litert-community) | Apache 2.0 |
+| `models/face_detector.tflite` | BlazeFace short range | MediaPipe (Hugging Face: litert-community) | Apache 2.0 |
+
+הכתובות המדויקות ב-`scripts/fetch-assets.mjs`, כולל כתובת גיבוי. הגרסה שהורדה בפועל נרשמת ב-`extension/vendor/ASSETS.json`.

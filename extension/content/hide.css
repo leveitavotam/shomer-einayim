@@ -1,0 +1,33 @@
+/*
+ * שומר עיניים – שכבת ההסתרה.
+ * עיקרון: כל תוכן חזותי מוסתר כברירת מחדל, ומוצג רק אחרי שהתוסף אישר אותו
+ * (התכונה data-shomer-ok נוספת רק על ידי content.js, אחרי בדיקה).
+ *
+ * opacity:0 נבחר כי צאצאים לא יכולים לבטל אותו (בניגוד ל-visibility).
+ * אותו טקסט מוטמע גם ב-content.js עבור Shadow DOM – לשמור על סנכרון!
+ */
+
+img:not([data-shomer-ok]),
+input[type="image" i]:not([data-shomer-ok]),
+svg:not([data-shomer-ok]):not(svg svg) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+/* וידאו, ציור ישיר ותוספים – תמיד מוסתרים בגרסה זו */
+video,
+canvas,
+embed,
+object {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+/* תמונות שמגיעות דרך עיצוב (CSS) – מבוטלות לגמרי */
+*,
+*::before,
+*::after {
+  background-image: none !important;
+  border-image-source: none !important;
+  list-style-image: none !important;
+}

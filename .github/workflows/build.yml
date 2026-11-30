@@ -1,0 +1,50 @@
+# בונה את התוסף: מוריד את MediaPipe ואת המודלים, מריץ בדיקות, ואורז ל-zip.
+# את ה-zip מורידים מעמוד הריצה (Actions -> הריצה -> Artifacts).
+# תגית v* (למשל v0.1.0) יוצרת גם Release עם הקובץ.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Install MediaPipe
+        run: npm install --no-audit --no-fund
+
+      - name: Download models + copy MediaPipe
+        run: npm run fetch-assets
+
+      - name: Integrity check
+        run: npm run check
+
+      - name: Package
+        run: node scripts/package.mjs
+
+      # מעלים את תיקיית התוסף עצמה – ה-zip שמורידים מכיל ישירות את manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shomer-einayim-extension
+          path: extension/
+          if-no-files-found: error
+
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip

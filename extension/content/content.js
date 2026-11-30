@@ -1,0 +1,357 @@
+// שומר עיניים – סקריפט התוכן (isolated world).
+//
+// עיקרון היסוד: "חסום אלא אם אושר" (fail-closed).
+//  * hide.css מסתיר כל תמונה / svg / וידאו / canvas מהרגע הראשון.
+//  * כללי הרשת (rules/block-images.json) מונעים מהדף לטעון תמונות בעצמו.
+//  * הסקריפט הזה מוצא כל תמונה, שולח את הכתובת שלה לבדיקה (background -> offscreen),
+//    ואם אושרה – "נועץ" (pin) בתמונה את הבייטים שנבדקו בפועל (data: URL),
+//    כך שמה שמוצג הוא בדיוק מה שנבדק, ורק אז מסמן אותה כמאושרת.
+//  * כל שינוי בתמונה מאושרת (src / srcset / תוכן svg) מבטל את האישור ושולח לבדיקה מחדש.
+(() => {
+  'use strict';
+  if (globalThis.__shomerEinayimLoaded) return;
+  globalThis.__shomerEinayimLoaded = true;
+
+  const OK_ATTR = 'data-shomer-ok';
+  const SMALL_SVG_PX = 24;          // svg קטן מזה (בשני הממדים) = אייקון, מאושר בלי בדיקה
+  const MAX_REPROCESS = 8;          // הגנה מלולאה אינסופית מול אתרים שמשנים src שוב ושוב
+
+  // חייב להיות זהה לכללים ב-hide.css (יש בדיקה אוטומטית שמוודאת זאת).
+  const SHADOW_CSS = `
+img:not([data-shomer-ok]),
+input[type="image" i]:not([data-shomer-ok]),
+svg:not([data-shomer-ok]):not(svg svg) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+video,
+canvas,
+embed,
+object {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+*,
+*::before,
+*::after {
+  background-image: none !important;
+  border-image-source: none !important;
+  list-style-image: none !important;
+}
+`;
+
+  /** @type {WeakMap<Element, {pinned: string|null, kind: string}>} */
+  const approved = new WeakMap();
+  const requestTokens = new WeakMap();
+  const reprocessCount = new WeakMap();
+  const knownRoots = new WeakSet();
+
+  // ---------------------------------------------------------------- אישור / ביטול
+
+  function approve(el, pinned, kind) {
+    approved.set(el, { pinned, kind });
+    if (!el.hasAttribute(OK_ATTR)) el.setAttribute(OK_ATTR, '');
+  }
+
+  function revoke(el) {
+    approved.delete(el);
+    if (el.hasAttribute(OK_ATTR)) el.removeAttribute(OK_ATTR);
+  }
+
+  function bump(el) {
+    const n = (reprocessCount.get(el) || 0) + 1;
+    reprocessCount.set(el, n);
+    return n <= MAX_REPROCESS;
+  }
+
+  // ---------------------------------------------------------------- תקשורת עם הרקע
+
+  async function blobUrlToDataUrl(url) {
+    // כתובות blob: שייכות לדף; רק סקריפט התוכן יכול לקרוא אותן.
+    const resp = await fetch(url);
+    const blob = await resp.blob();
+    return await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(fr.error);
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  async function verify(url) {
+    try {
+      if (url.startsWith('blob:')) url = await blobUrlToDataUrl(url);
+      const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url });
+      return res && typeof res === 'object' ? res : null;
+    } catch (_) {
+      return null; // כל תקלה = לא מאושר
+    }
+  }
+
+  // ---------------------------------------------------------------- תמונות <img>
+
+  function parseSrcset(srcset) {
+    // מחזיר את המועמד הגדול ביותר מתוך srcset
+    // לפי תקן HTML: כתובת = רצף ללא רווחים (יכולה להכיל פסיקים), ואחריה תיאור עד פסיק.
+    let best = null;
+    let bestScore = -1;
+    let i = 0;
+    const s = srcset;
+    while (i < s.length) {
+      while (i < s.length && /[\s,]/.test(s[i])) i++;
+      if (i >= s.length) break;
+      let j = i;
+      while (j < s.length && !/\s/.test(s[j])) j++;
+      let url = s.slice(i, j);
+      let desc = '';
+      if (url.endsWith(',')) {
+        url = url.replace(/,+$/, '');
+        i = j;
+      } else {
+        let k = j;
+        while (k < s.length && s[k] !== ',') k++;
+        desc = s.slice(j, k).trim();
+        i = k + 1;
+      }
+      if (!url) continue;
+      const num = parseFloat(desc) || 1;
+      const score = /w$/i.test(desc) ? num : num * 1000;
+      if (score > bestScore) { bestScore = score; best = url; }
+    }
+    return best;
+  }
+
+  function abs(u) {
+    try { return new URL(u, document.baseURI).href; } catch (_) { return null; }
+  }
+
+  function imageUrlOf(img) {
+    if (img.currentSrc && !img.currentSrc.startsWith('data:,')) return img.currentSrc;
+    const parent = img.parentElement;
+    if (parent && parent.tagName === 'PICTURE') {
+      for (const s of parent.querySelectorAll(':scope > source[srcset]')) {
+        const c = parseSrcset(s.getAttribute('srcset'));
+        if (c) return abs(c);
+      }
+    }
+    const ss = img.getAttribute('srcset');
+    if (ss) {
+      const c = parseSrcset(ss);
+      if (c) return abs(c);
+    }
+    const src = img.getAttribute('src');
+    if (src) return abs(src);
+    return null;
+  }
+
+  function isStillPinned(img) {
+    const st = approved.get(img);
+    if (!st || !st.pinned) return false;
+    if (img.getAttribute('src') !== st.pinned) return false;
+    if (img.hasAttribute('srcset')) return false;
+    const parent = img.parentElement;
+    if (parent && parent.tagName === 'PICTURE' &&
+        parent.querySelector(':scope > source[srcset]')) return false;
+    return true;
+  }
+
+  async function processImg(img) {
+    if (isStillPinned(img)) return;
+    revoke(img);
+    const url = imageUrlOf(img);
+    if (!url) return;                 // אין עדיין מקור – נחכה לשינוי
+    if (!bump(img)) return;           // יותר מדי שינויים – נשאר מוסתר
+    const token = {};
+    requestTokens.set(img, token);
+    const res = await verify(url);
+    if (requestTokens.get(img) !== token) return;   // בינתיים התמונה השתנתה
+    if (!res || res.ok !== true || typeof res.dataUrl !== 'string') return;
+
+    // נעיצה: מציגים בדיוק את הבייטים שנבדקו
+    const parent = img.parentElement;
+    if (parent && parent.tagName === 'PICTURE') {
+      for (const s of parent.querySelectorAll(':scope > source[srcset]')) s.removeAttribute('srcset');
+    }
+    img.removeAttribute('srcset');
+    img.removeAttribute('sizes');
+    img.setAttribute('src', res.dataUrl);
+    approve(img, res.dataUrl, 'img');
+  }
+
+  // ---------------------------------------------------------------- svg בתוך הדף
+
+  const svgTimers = new WeakMap();
+
+  function svgToDataUrl(svg, w, h) {
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', String(Math.max(1, Math.round(w))));
+    clone.setAttribute('height', String(Math.max(1, Math.round(h))));
+    const text = new XMLSerializer().serializeToString(clone);
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+  }
+
+  async function processSvg(svg) {
+    if (svg.parentElement && svg.parentElement.closest('svg')) return; // svg פנימי – מטופל ע"י החיצוני
+    const r = svg.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) { revoke(svg); return; }  // לא מוצג; ResizeObserver יחזיר אותנו
+    if (r.width <= SMALL_SVG_PX && r.height <= SMALL_SVG_PX) {
+      approve(svg, null, 'svg-small');
+      return;
+    }
+    const st = approved.get(svg);
+    if (st && st.kind === 'svg' && st.w === Math.round(r.width) && st.h === Math.round(r.height)) return;
+    revoke(svg);
+    if (!bump(svg)) return;
+    const token = {};
+    requestTokens.set(svg, token);
+    const res = await verify(svgToDataUrl(svg, r.width, r.height));
+    if (requestTokens.get(svg) !== token) return;
+    if (res && res.ok === true) {
+      approve(svg, null, 'svg');
+      const cur = approved.get(svg);
+      cur.w = Math.round(r.width);
+      cur.h = Math.round(r.height);
+    }
+  }
+
+  function scheduleSvg(svg, delay = 0) {
+    clearTimeout(svgTimers.get(svg));
+    svgTimers.set(svg, setTimeout(() => processSvg(svg), delay));
+  }
+
+  const resizeObserver = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      const svg = e.target;
+      const st = approved.get(svg);
+      const w = e.contentRect.width, h = e.contentRect.height;
+      if (st && st.kind === 'svg-small' && (w > SMALL_SVG_PX || h > SMALL_SVG_PX)) revoke(svg);
+      scheduleSvg(svg);
+    }
+  });
+
+  // ---------------------------------------------------------------- סריקה
+
+  function handleElement(el) {
+    const tag = el.localName;
+    if (tag === 'img') { processImg(el); return; }
+    if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'image') { processImg(el); return; }
+    if (tag === 'svg' && el.namespaceURI === 'http://www.w3.org/2000/svg') {
+      if (!(el.parentElement && el.parentElement.closest('svg'))) resizeObserver.observe(el);
+    }
+  }
+
+  function scan(root) {
+    if (root.nodeType === 1) {
+      handleElement(root);
+      if (root.shadowRoot) attachRoot(root.shadowRoot);
+    }
+    if (!root.querySelectorAll) return;
+    for (const el of root.querySelectorAll('img, input[type="image" i], svg')) handleElement(el);
+    // shadow roots פתוחים שנוצרו לפני שהסקריפט רץ (למשל declarative shadow DOM)
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) attachRoot(el.shadowRoot);
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function svgOwner(node) {
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    if (!el) return null;
+    if (el.namespaceURI !== SVG_NS) return null;   // מהיר: רוב השינויים בדף אינם בתוך svg
+    let svg = el.closest && el.closest('svg');
+    if (!svg) return null;
+    // מחפשים את ה-svg החיצוני ביותר
+    while (svg.parentElement && svg.parentElement.closest('svg')) svg = svg.parentElement.closest('svg');
+    return svg;
+  }
+
+  function onMutations(mutations) {
+    for (const m of mutations) {
+      const t = m.target;
+      if (m.type === 'attributes') {
+        if (m.attributeName === OK_ATTR) {
+          // רק התוסף מוסיף את הסימון; אם מישהו אחר הוסיף אותו – מסירים.
+          if (t.hasAttribute(OK_ATTR) && !approved.has(t)) t.removeAttribute(OK_ATTR);
+          continue;
+        }
+        const tag = t.localName;
+        if (tag === 'img' || tag === 'input') {
+          if (!isStillPinned(t)) processImg(t);
+        } else if (tag === 'source' && t.parentElement && t.parentElement.tagName === 'PICTURE') {
+          const img = t.parentElement.querySelector(':scope > img');
+          if (img && !isStillPinned(img)) processImg(img);
+        } else {
+          const svg = svgOwner(t);
+          if (svg) onSvgChanged(svg);
+        }
+      } else if (m.type === 'characterData') {
+        const svg = svgOwner(t);
+        if (svg) onSvgChanged(svg);
+      } else if (m.type === 'childList') {
+        for (const n of m.addedNodes) {
+          if (n.nodeType === 1) {
+            const svg = n.localName !== 'svg' ? svgOwner(n) : (n.parentElement && svgOwner(n.parentElement));
+            if (svg && svg !== n) onSvgChanged(svg);
+            scan(n);
+          }
+        }
+        if (t.localName === 'picture') {
+          const img = t.querySelector(':scope > img');
+          if (img && !isStillPinned(img)) processImg(img);
+        }
+        const svg = svgOwner(t);
+        if (svg && m.removedNodes.length) onSvgChanged(svg);
+      }
+    }
+  }
+
+  function onSvgChanged(svg) {
+    const st = approved.get(svg);
+    if (st && st.kind === 'svg-small') return;   // אייקון קטן – התוכן לא משנה
+    if (st) revoke(svg);
+    scheduleSvg(svg, 150);
+  }
+
+  const observer = new MutationObserver(onMutations);
+  const OBSERVE_OPTS = { subtree: true, childList: true, attributes: true, characterData: true };
+
+  function attachRoot(root) {
+    if (knownRoots.has(root)) return;
+    knownRoots.add(root);
+    ensureShadowStyle(root);
+    observer.observe(root, OBSERVE_OPTS);
+    root.addEventListener('error', onLoadOrError, true);
+    root.addEventListener('load', onLoadOrError, true);
+    scan(root);
+  }
+
+  function ensureShadowStyle(root) {
+    if (root.querySelector && root.querySelector(':scope > style[data-shomer-style]')) return;
+    const style = document.createElement('style');
+    style.setAttribute('data-shomer-style', '');
+    style.textContent = SHADOW_CSS;
+    root.prepend(style);
+    // אם הדף מוחק את הסגנון – מחזירים אותו
+    new MutationObserver(() => {
+      if (!style.isConnected) { root.prepend(style); }
+    }).observe(root, { childList: true });
+  }
+
+  function onLoadOrError(e) {
+    const t = e.target;
+    if (t && (t.localName === 'img' || t.localName === 'input') && !isStillPinned(t)) processImg(t);
+  }
+
+  // ---------------------------------------------------------------- הפעלה
+
+  document.addEventListener('shomer-einayim-shadow', (e) => {
+    const host = e.composedPath()[0];
+    if (host && host.shadowRoot) attachRoot(host.shadowRoot);
+  }, true);
+
+  document.addEventListener('error', onLoadOrError, true);
+  document.addEventListener('load', onLoadOrError, true);
+  observer.observe(document, OBSERVE_OPTS);
+  scan(document);
+  document.addEventListener('DOMContentLoaded', () => scan(document), { once: true });
+})();

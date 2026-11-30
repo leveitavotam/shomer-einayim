@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>שומר עיניים</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>שומר עיניים</h1>
+
+  <section id="status" class="card">
+    <div class="row"><span>מצב המנוע:</span> <strong id="engine">בודק…</strong></div>
+    <div id="error" class="error" hidden></div>
+    <div class="row"><span>תמונות שנבדקו:</span> <strong id="checked">–</strong></div>
+    <div class="row"><span>הוצגו:</span> <strong id="approved">–</strong></div>
+    <div class="row"><span>נחסמו:</span> <strong id="blocked">–</strong></div>
+  </section>
+
+  <section class="card">
+    <div class="label">מצב סינון</div>
+    <label class="opt">
+      <input type="radio" name="mode" value="filter">
+      <span><b>סינון</b> – מוצגות רק תמונות שלא זוהתה בהן שום דמות אדם</span>
+    </label>
+    <label class="opt">
+      <input type="radio" name="mode" value="block-all">
+      <span><b>חסימה מלאה</b> – אף תמונה לא מוצגת</span>
+    </label>
+    <div class="note">שינוי המצב חל על דפים שייטענו מעכשיו.</div>
+  </section>
+
+  <footer>גרסה <span id="version"></span> · הבדיקה נעשית במחשב שלך בלבד</footer>
+  <script src="popup.js"></script>
+</body>
+</html>
