@@ -55,7 +55,7 @@ jobs:
         working-directory: src
         env:
           SITES: ${{ inputs.sites }}
-        run: node tools/site-test/run.mjs --out=../out --sites-file=../reports/sites.txt --sites="$SITES"
+        run: node tools/site-test/run.mjs --out=../out --sites-file=../reports/sites.txt --regress-file=../reports/regress.txt --sites="$SITES"
 
       - name: Second opinion (DETR)
         working-directory: src

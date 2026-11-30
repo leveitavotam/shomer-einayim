@@ -8,6 +8,7 @@
 // שימוש: node tools/site-test/run.mjs --out=DIR [--sites-file=FILE] [--sites="url1 url2"] [--ext=extension]
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +31,23 @@ let sites = arg('sites').split(/\s+/).filter(Boolean);
 const sitesFile = arg('sites-file');
 if (!sites.length && sitesFile && existsSync(sitesFile)) {
   sites = readFileSync(sitesFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+}
+// תמונות רגרסיה (D38): פספוסים שנמצאו בעבר, בגודל התצוגה שבו פוספסו. קובץ במאגר הפרטי: "כתובת רוחב" בכל שורה.
+// מוגשות מדף מקומי, כדי שייבדקו גם אם האתר המקורי כבר החליף אותן.
+const regressFile = arg('regress-file');
+let regressServer = null;
+if (regressFile && existsSync(regressFile)) {
+  const items = readFileSync(regressFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+    .map((l) => { const [u, w] = l.split(/\s+/); return { u, w: Number(w) || 200 }; }).filter((x) => /^https?:\/\//.test(x.u));
+  if (items.length) {
+    const esc = (x) => x.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const html = `<!doctype html><meta charset="utf-8"><title>regress</title><body style="display:flex;flex-wrap:wrap;gap:8px">` +
+      items.map((x) => `<img src="${esc(x.u)}" style="width:${x.w}px;height:auto">`).join('') + '</body>';
+    regressServer = http.createServer((_q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(html); });
+    await new Promise((r) => regressServer.listen(0, '127.0.0.1', r));
+    sites.unshift(`http://127.0.0.1:${regressServer.address().port}/regress`);
+    console.log(`regression page: ${items.length} images`);
+  }
 }
 if (!sites.length) { console.error('אין אתרים לבדיקה'); process.exit(2); }
 if (!existsSync(path.join(ext, 'models', 'object_detector.tflite'))) {
@@ -147,4 +165,5 @@ report.engineEnd = await status().catch(() => null);
 report.finishedAt = new Date().toISOString();
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
 await ctx.close();
+if (regressServer) regressServer.close();
 console.log('\nreport:', path.join(out, 'report.json'));
