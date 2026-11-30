@@ -32,17 +32,17 @@ const sitesFile = arg('sites-file');
 if (!sites.length && sitesFile && existsSync(sitesFile)) {
   sites = readFileSync(sitesFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 }
-// תמונות רגרסיה (D38): פספוסים שנמצאו בעבר, בגודל התצוגה שבו פוספסו. קובץ במאגר הפרטי: "כתובת רוחב" בכל שורה.
+// תמונות רגרסיה (D38): פספוסים שנמצאו בעבר, בגודל התצוגה שבו פוספסו. קובץ במאגר הפרטי: "כתובת רוחב [גובה]" בכל שורה.
 // מוגשות מדף מקומי, כדי שייבדקו גם אם האתר המקורי כבר החליף אותן.
 const regressFile = arg('regress-file');
 let regressServer = null;
 if (regressFile && existsSync(regressFile)) {
   const items = readFileSync(regressFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
-    .map((l) => { const [u, w] = l.split(/\s+/); return { u, w: Number(w) || 200 }; }).filter((x) => /^https?:\/\//.test(x.u));
+    .map((l) => { const [u, w, h] = l.split(/\s+/); return { u, w: Number(w) || 200, h: Number(h) || 0 }; }).filter((x) => /^https?:\/\//.test(x.u));
   if (items.length) {
     const esc = (x) => x.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     const html = `<!doctype html><meta charset="utf-8"><title>regress</title><body style="display:flex;flex-wrap:wrap;gap:8px">` +
-      items.map((x) => `<img src="${esc(x.u)}" style="width:${x.w}px;height:auto">`).join('') + '</body>';
+      items.map((x) => `<img src="${esc(x.u)}" style="width:${x.w}px;height:${x.h ? x.h + 'px' : 'auto'};flex:none">`).join('') + '</body>';
     regressServer = http.createServer((_q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(html); });
     await new Promise((r) => regressServer.listen(0, '127.0.0.1', r));
     sites.unshift(`http://127.0.0.1:${regressServer.address().port}/regress`);
