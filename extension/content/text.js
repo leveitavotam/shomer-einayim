@@ -162,7 +162,7 @@
   }
 
   // מכולה שכבר נבדקה עם אותו טקסט – לא בודקים שוב (בכתבה יש עשרות צמתי טקסט עם אותה מכולה)
-  const decided = new WeakMap();
+  let decided = new WeakMap();   // מתאפס כשההגדרות משתנות
 
   function checkTextNode(tn) {
     const p = tn.parentElement;
@@ -242,6 +242,7 @@
       if (v.textFilter) {
         enabled = v.textFilter.enabled !== false;
         compiled = T.compile(v.textFilter);
+        decided = new WeakMap();
         if (enabled) scan(document.documentElement);
       }
     }, () => {});
@@ -250,6 +251,8 @@
       if (ch.textFilter && ch.textFilter.newValue) {
         enabled = ch.textFilter.newValue.enabled !== false;
         compiled = T.compile(ch.textFilter.newValue);
+        decided = new WeakMap();
+        if (enabled) scan(document.documentElement);
       }
     });
   } catch (_) { /* ignore */ }
