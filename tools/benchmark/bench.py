@@ -246,9 +246,16 @@ def clip_candidates():
     import torch
     from transformers import CLIPModel, CLIPProcessor
     out = []
-    for mid in ['openai/clip-vit-base-patch32', 'openai/clip-vit-base-patch16']:
-        model = CLIPModel.from_pretrained(mid).eval()
-        proc = CLIPProcessor.from_pretrained(mid)
+    # TinyCLIP (מיקרוסופט, MIT): גרסאות קטנות של CLIP – מועמדות לאיורים בתוך התוסף
+    for mid in ['openai/clip-vit-base-patch32', 'openai/clip-vit-base-patch16',
+                'wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M', 'wkcn/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M',
+                'wkcn/TinyCLIP-ViT-40M-32-Text-19M-LAION400M', 'wkcn/TinyCLIP-ViT-61M-32-Text-29M-LAION400M']:
+        try:
+            model = CLIPModel.from_pretrained(mid).eval()
+            proc = CLIPProcessor.from_pretrained(mid)
+        except Exception as e:  # noqa
+            print(json.dumps({'load_failed': mid, 'err': repr(e)[:150]}), flush=True)
+            continue
         vis_params = sum(p.numel() for p in model.vision_model.parameters()) + sum(p.numel() for p in model.visual_projection.parameters())
 
         def score(img, display, model=model, proc=proc):
@@ -257,7 +264,8 @@ def clip_candidates():
                 o = model(**proc(text=POS + NEG, images=img, return_tensors='pt', padding=True))
                 probs = o.logits_per_image.softmax(-1)[0]
             return {'person': float(probs[:len(POS)].sum())}
-        out.append(('CLIP ' + mid.split('-')[-1], 'MIT', vis_params * 4 / 1e6, score))
+        label = ('TinyCLIP ' + mid.split('TinyCLIP-')[1].split('-Text')[0]) if 'TinyCLIP' in mid else 'CLIP ' + mid.split('-')[-1]
+        out.append((label, 'MIT', vis_params * 4 / 1e6, score))
     return out
 
 
