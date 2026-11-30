@@ -82,7 +82,26 @@ jobs:
         run: |
           sudo apt-get install -y -qq libegl1 libgles2 libgl1 >/dev/null
           pip install --quiet torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install --quiet mediapipe ultralytics onnxruntime transformers pillow requests
+          pip install --quiet mediapipe ultralytics onnxruntime onnx transformers pillow requests
+
+      - name: TinyCLIP export (as it would ship in the extension)
+        if: inputs.only == '' || contains(inputs.only, 'tinyclip')
+        continue-on-error: true
+        working-directory: src
+        run: |
+          python tools/tinyclip/export.py --model wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M --name tinyclip8m --out extension/models
+          python tools/tinyclip/export.py --model wkcn/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M --name tinyclip39m --out extension/models
+          ls -la extension/models | grep tinyclip
+
+      - name: TinyCLIP in real Chrome (onnxruntime-web)
+        if: inputs.only == '' || contains(inputs.only, 'tinyclip')
+        continue-on-error: true
+        working-directory: src
+        run: |
+          mkdir -p ../ortweb && cd ../ortweb && npm init -y >/dev/null && npm install --no-audit --no-fund onnxruntime-web playwright-core >/dev/null
+          npx playwright-core install chromium >/dev/null
+          cd ../src
+          node tools/tinyclip/browser-bench.mjs --models=extension/models --ort=../ortweb/node_modules/onnxruntime-web/dist --playwright=$(realpath ../ortweb/node_modules/playwright-core) --out=../out
 
       - name: Commons test set
         working-directory: src
@@ -114,4 +133,4 @@ jobs:
 
       - name: Remove local data
         if: always()
-        run: rm -rf out evalset site-results ours
+        run: rm -rf out evalset site-results ours ortweb

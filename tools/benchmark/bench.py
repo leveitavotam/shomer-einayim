@@ -236,6 +236,29 @@ def ours_candidates(models_dir):
             ('ours, tiles', 'MIT', mb, score)]
 
 
+def tinyclip_onnx_candidates(models_dir):
+    """TinyCLIP כפי שייכנס לתוסף (tools/tinyclip/export.py): ONNX עם המשפטים בפנים, float32 ו-int8.
+    עיבוד מקדים כמו שייעשה ב-JS: הקטנה לפי הצד הקצר (bilinear) ← חיתוך מרכזי ← 0..1."""
+    import glob
+    import onnxruntime as ort
+    out = []
+    for path in sorted(glob.glob(os.path.join(models_dir, 'tinyclip*_*.onnx'))):
+        base = os.path.basename(path)[:-5]                    # tinyclip8m_int8
+        sess = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+        size = sess.get_inputs()[0].shape[2]
+        size = size if isinstance(size, int) else 224
+
+        def score(img, display, sess=sess, size=size):
+            w, h = img.size
+            k = size / min(w, h)
+            im = img.resize((max(size, round(w * k)), max(size, round(h * k))), Image.BILINEAR)
+            l, t = (im.width - size) // 2, (im.height - size) // 2
+            x = np.asarray(im.crop((l, t, l + size, t + size)), dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
+            return {'person': float(sess.run(None, {'image': x})[0].reshape(-1)[0])}
+        out.append(('onnx ' + base, 'MIT', os.path.getsize(path) / 1e6, score))
+    return out
+
+
 POS = ['a photo of a person', 'a drawing of a person', 'an illustration of the human body', 'an anatomy diagram of a human',
        'a silhouette of a person', 'a cartoon character', 'a pictogram of a person', 'a woman', 'a man', 'a group of people', 'a face']
 NEG = ['a logo', 'an icon', 'a product package', 'food', 'a kitchen utensil', 'a map', 'a chart', 'text', 'a landscape',
@@ -308,7 +331,7 @@ def main():
     ap.add_argument('--models', default='extension/models')
     ap.add_argument('--out', default='bench-out')
     ap.add_argument('--max', type=int, default=0)
-    ap.add_argument('--only', default='', help='רשימה מופרדת בפסיקים: ours,mediapipe,yolo,yolox,rtdetr,clip (ריק = הכול)')
+    ap.add_argument('--only', default='', help='רשימה מופרדת בפסיקים: ours,mediapipe,yolo,yolox,rtdetr,clip,tinyclip (ריק = הכול)')
     a = ap.parse_args()
 
     items = load_items(a.commons, a.sites, a.max)
@@ -321,7 +344,8 @@ def main():
 
     only = [x.strip() for x in a.only.split(',') if x.strip()]
     loaders = [('ours', ours_candidates, (a.models,)), ('mediapipe', mp_candidates, (a.models,)), ('yolo', yolo_candidates, ()),
-               ('yolox', yolox_candidates, (a.models,)), ('rtdetr', rtdetr_candidates, ()), ('clip', clip_candidates, ())]
+               ('yolox', yolox_candidates, (a.models,)), ('rtdetr', rtdetr_candidates, ()), ('clip', clip_candidates, ()),
+               ('tinyclip', tinyclip_onnx_candidates, (a.models,))]
     for r in items:
         r['scores'] = {}
     # טוענים כל משפחת מודלים בנפרד, מריצים ומשחררים, כדי לא להחזיק את כולם בזיכרון יחד
