@@ -1,0 +1,85 @@
+# ניסוי G1 (איורים): התוסף הנוכחי מול CLIP על סט מוויקישיתוף.
+# אותם כללים כמו site-test: התוצאות נכתבות רק למאגר הפרטי (ענף clip-eval), ביומן הציבורי רק מספרים, בלי artifacts.
+name: clip-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      per:
+        description: 'תמונות לכל שאילתה'
+        required: false
+        default: '30'
+      model:
+        description: 'מודל CLIP (transformers.js)'
+        required: false
+        default: 'Xenova/clip-vit-base-patch32'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clip-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build extension with real models
+        working-directory: src
+        run: |
+          npm install --no-audit --no-fund
+          npm run fetch-assets
+          npx playwright-core install --with-deps chromium
+
+      - name: Build test set from Wikimedia Commons
+        working-directory: src
+        env:
+          PER: ${{ inputs.per }}
+        run: node tools/clip-eval/build-set.mjs --out=../evalset --per="$PER"
+
+      - name: Run extension on the test set
+        working-directory: src
+        run: |
+          (cd ../evalset && python3 -m http.server 8765 >/dev/null 2>&1 &)
+          sleep 2
+          SITES=$(sed 's#^#http://127.0.0.1:8765/#' ../evalset/pages.txt | tr '\n' ' ')
+          node tools/site-test/run.mjs --out=../out --sites="$SITES" > /dev/null
+          echo "extension pass done"
+
+      - name: CLIP comparison
+        working-directory: src
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          npm install --no-save --no-audit --no-fund @huggingface/transformers
+          node tools/clip-eval/clip-eval.mjs --set=../evalset --report=../out --out=../out --model="$MODEL" --quiet
+
+      - name: Push results to private repo (branch clip-eval, force)
+        if: always()
+        env:
+          TOKEN: ${{ secrets.REPORTS_TOKEN }}
+        run: |
+          mkdir -p out
+          cp evalset/set.json out/ 2>/dev/null || true
+          cd out
+          echo "run: ${{ github.run_id }} · src: $(git -C ../src rev-parse --short HEAD)" > RUN.txt
+          git init -q
+          git checkout -q -b clip-eval
+          git add -A
+          git -c user.name="clip-eval" -c user.email="clip-eval@users.noreply.github.com" commit -q -m "clip-eval run ${{ github.run_id }}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/leveitavotam/shomer-einayim-reports.git" clip-eval
+          echo "results pushed to the private repo (branch: clip-eval)"
+
+      - name: Remove local results
+        if: always()
+        run: rm -rf out evalset
