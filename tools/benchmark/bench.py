@@ -215,6 +215,27 @@ def rtdetr_candidates():
     return out
 
 
+def ours_candidates(models_dir):
+    """המודל שלנו (training/), אם קיים: models/ours.onnx – קלט RGB 0..1, פלט הסתברות "יש אדם"."""
+    import onnxruntime as ort
+    path = os.path.join(models_dir, 'ours.onnx')
+    if not os.path.exists(path):
+        return []
+    sess = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+    inp = sess.get_inputs()[0]
+    size = inp.shape[2] if isinstance(inp.shape[2], int) else 224
+
+    def run(im):
+        x = np.asarray(im.resize((size, size), Image.BILINEAR), dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
+        return float(sess.run(None, {inp.name: x})[0].reshape(-1)[0])
+
+    def score(img, display, tiles=True):
+        return {'person': max(run(c) for c in (crops(img, display) if tiles else [img]))}
+    mb = os.path.getsize(path) / 1e6
+    return [('ours (whole)', 'MIT', mb, lambda img, d: score(img, d, tiles=False)),
+            ('ours, tiles', 'MIT', mb, score)]
+
+
 POS = ['a photo of a person', 'a drawing of a person', 'an illustration of the human body', 'an anatomy diagram of a human',
        'a silhouette of a person', 'a cartoon character', 'a pictogram of a person', 'a woman', 'a man', 'a group of people', 'a face']
 NEG = ['a logo', 'an icon', 'a product package', 'food', 'a kitchen utensil', 'a map', 'a chart', 'text', 'a landscape',
@@ -290,7 +311,7 @@ def main():
                       'sites': sum(i['set'] == 'sites' for i in items)}))
 
     cands, errors = [], {}
-    for loader, args in [(mp_candidates, (a.models,)), (yolo_candidates, ()), (yolox_candidates, (a.models,)),
+    for loader, args in [(ours_candidates, (a.models,)), (mp_candidates, (a.models,)), (yolo_candidates, ()), (yolox_candidates, (a.models,)),
                          (rtdetr_candidates, ()), (clip_candidates, ())]:
         try:
             cands += loader(*args)

@@ -13,6 +13,10 @@ on:
         description: 'מקסימום תמונות בסך הכול (0 = הכול)'
         required: false
         default: '0'
+      model_branch:
+        description: 'ענף במאגר הפרטי עם המודל שלנו (ONNX)'
+        required: false
+        default: 'model-v0'
 
 permissions:
   contents: read
@@ -39,6 +43,16 @@ jobs:
           path: site-results
           persist-credentials: false
 
+      - name: Our model (if trained), from the private repo
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: leveitavotam/shomer-einayim-reports
+          ref: ${{ inputs.model_branch }}
+          token: ${{ secrets.REPORTS_TOKEN }}
+          path: ours
+          persist-credentials: false
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -57,6 +71,7 @@ jobs:
           for m in yolox_nano yolox_tiny yolox_s; do
             curl -sSfL -o $m.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/$m.onnx || echo "$m download failed"
           done
+          f=$(ls ../../../ours/*.onnx 2>/dev/null | head -1); if [ -n "$f" ]; then cp "$f" ours.onnx; echo "our model: $f"; fi
           ls -la
 
       - name: Python packages
@@ -94,4 +109,4 @@ jobs:
 
       - name: Remove local data
         if: always()
-        run: rm -rf out evalset site-results
+        run: rm -rf out evalset site-results ours
