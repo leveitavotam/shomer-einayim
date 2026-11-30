@@ -61,7 +61,7 @@ jobs:
         working-directory: src
         run: |
           npm install --no-save --no-audit --no-fund @huggingface/transformers
-          node tools/site-test/second-opinion.mjs --out=../out --quiet
+          node tools/site-test/second-opinion.mjs --out=../out --quiet --max=2000
 
       - name: Push results to private repo (orphan branch, force)
         if: always()

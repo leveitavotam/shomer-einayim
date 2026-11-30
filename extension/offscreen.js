@@ -207,28 +207,46 @@ function drawTile(source, t) {
   return canvas;
 }
 
+// מצב אבחון (רק לבודק האתרים האוטומטי, D37): בודקים את כל האריחים בשני הגלאים בלי לעצור מוקדם,
+// ורושמים כל זיהוי (ציון, גודל יחסי, אריח). ההחלטה עצמה זהה: חסום אם יש אדם או פנים באחד האריחים.
+let diagDetail = false;
+
 function detectOn(source, w, h, displayPx) {
   const found = { persons: 0, faces: 0, maxPerson: 0, maxFace: 0 };
-  for (const t of tilesFor(w, h, displayPx)) {
+  const det = diagDetail ? [] : null;
+  const tiles = tilesFor(w, h, displayPx);
+  for (let ti = 0; ti < tiles.length; ti++) {
+    const t = tiles[ti];
     const c = drawTile(source, t);
+    const area = Math.max(1, c.width * c.height);
     const obj = objectDetector.detect(c);
     for (const d of obj.detections || []) {
       for (const cat of d.categories || []) {
         if (cat.categoryName === 'person' && cat.score >= POLICY.personScore) {
           found.persons++;
           found.maxPerson = Math.max(found.maxPerson, cat.score);
+          if (det && det.length < 40) {
+            const b = d.boundingBox || {};
+            det.push({ k: 'p', t: ti, s: Math.round(cat.score * 1000) / 1000, a: Math.round((b.width || 0) * (b.height || 0) / area * 1000) / 1000 });
+          }
         }
       }
     }
-    if (found.persons) return found;
+    if (found.persons && !det) return found;
     const faces = faceDetector.detect(c);
     for (const d of faces.detections || []) {
       found.faces++;
       const sc = d.categories && d.categories[0] ? d.categories[0].score : 0;
       found.maxFace = Math.max(found.maxFace, sc);
+      if (det && det.length < 40) {
+        const b = d.boundingBox || {};
+        det.push({ k: 'f', t: ti, s: Math.round(sc * 1000) / 1000, a: Math.round((b.width || 0) * (b.height || 0) / area * 1000) / 1000,
+          fw: Math.round((b.width || 0) / c.width * 1000) / 1000 });
+      }
     }
-    if (found.faces) return found;
+    if (found.faces && !det) return found;
   }
+  if (det) { found.det = det; found.tiles = tiles.map((t) => [t.w, t.h]); }
   return found;
 }
 
@@ -284,6 +302,7 @@ async function check(url, mode, displayPx) {
       state.totalMs += performance.now() - t0;
       state.timed++;
       verdict = decide(found);
+      if (found.det) verdict = { ...verdict, det: found.det, tiles: found.tiles, pmax: found.maxPerson, fmax: found.maxFace };
     } catch (e) {
       console.error('[shomer-einayim] detect', e);
       verdict = blocked('detect-error');
@@ -334,7 +353,8 @@ function logVerdict(msg, res, ms) {
     score: typeof res.score === 'number' ? Math.round(res.score * 1000) / 1000 : undefined,
     w: res.w, h: res.h,
     displayPx: Number(msg.displayPx) || 0,
-    ms: Math.round(ms)
+    ms: Math.round(ms),
+    ...(res.det ? { det: res.det, tiles: res.tiles, pmax: res.pmax, fmax: res.fmax } : {})
   });
   if (verdictLog.length > LOG_MAX) verdictLog.splice(0, verdictLog.length - LOG_MAX);
 }
@@ -344,6 +364,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'log') {
     sendResponse(verdictLog.slice());
     if (msg.clear) verdictLog.length = 0;
+    return false;
+  }
+  if (msg.type === 'diag') {
+    diagDetail = !!msg.detail;
+    cache.clear();
+    sendResponse({ diagDetail });
     return false;
   }
   if (msg.type === 'verify') {

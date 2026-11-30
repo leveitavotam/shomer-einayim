@@ -97,6 +97,9 @@ async function pageCounts(page) {
 }
 
 const report = { startedAt: new Date().toISOString(), engine, sites: [] };
+// מצב אבחון (D37): כל הזיהויים בכל האריחים נרשמים ביומן (ציון, גודל, אריח) – לניתוח חסימות שגויות
+report.diag = await offscreen({ type: 'diag', detail: true }).catch((e) => ({ error: String(e).slice(0, 100) }));
+console.log('diag:', JSON.stringify(report.diag));
 
 for (let i = 0; i < sites.length; i++) {
   const url = sites[i];

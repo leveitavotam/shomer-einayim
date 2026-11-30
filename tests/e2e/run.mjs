@@ -269,6 +269,22 @@ try {
   const red = Array.isArray(log) && log.find((e) => e.url.includes('/red.png') && e.reason === 'person');
   if (!red || !red.page.startsWith('http://127.0.0.1')) { failures++; console.log('✗ verdict log', JSON.stringify(log && log.slice(0, 3))); }
   else console.log(`✓ verdict log (${log.length} entries)`);
+
+  // מצב אבחון (D37): כל הזיהויים נרשמים, וההחלטות לא משתנות
+  await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'diag', detail: true }));
+  await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'log', clear: true }));
+  const dpage = await ctx.newPage();
+  await dpage.goto(base);
+  await dpage.waitForTimeout(5000);
+  const dlog = await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'log' }));
+  const dred = dlog.find((e) => e.url.includes('/red.png'));
+  const dblue = dlog.find((e) => /blue/.test(e.url) && !e.ok);
+  const dsame = dlog.every((e) => { const o = log.find((x) => x.url === e.url); return !o || o.ok === e.ok; });
+  if (!dred || !Array.isArray(dred.det) || !dred.det.some((d) => d.k === 'p') || typeof dred.pmax !== 'number' || !dsame) {
+    failures++; console.log('✗ diag log', JSON.stringify(dred), 'same verdicts:', dsame);
+  } else console.log(`✓ diag log (det ${JSON.stringify(dred.det.slice(0, 2))}, verdicts unchanged${dblue ? ', face entry ok' : ''})`);
+  await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'diag', detail: false }));
+  await dpage.close();
 } finally {
   await ctx.close();
   server.close();
