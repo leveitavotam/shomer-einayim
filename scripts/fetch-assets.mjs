@@ -41,6 +41,10 @@ async function copyMediapipe() {
   if (!bundle) throw new Error('לא נמצא vision_bundle.mjs בחבילה. קבצים: ' + files.join(', '));
   await cp(path.join(pkg, bundle), path.join(vendorDir, 'vision_bundle.mjs'));
   await cp(path.join(pkg, 'wasm'), path.join(vendorDir, 'wasm'), { recursive: true });
+  // נוסח רישיון Apache-2.0 של MediaPipe – חובה לצרף בהפצה
+  const lic = files.find((f) => /^LICENSE/i.test(f));
+  if (lic) await cp(path.join(pkg, lic), path.join(ext, 'vendor', 'LICENSE-Apache-2.0.txt'));
+  else console.warn('אזהרה: לא נמצא קובץ LICENSE בחבילת MediaPipe');
   const { version } = JSON.parse(await readFile(path.join(pkg, 'package.json'), 'utf8'));
   console.log(`MediaPipe tasks-vision ${version}: copied ${bundle} + wasm/ (${(await readdir(path.join(vendorDir, 'wasm'))).join(', ')})`);
   return version;

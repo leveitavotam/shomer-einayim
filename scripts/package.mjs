@@ -11,4 +11,6 @@ mkdirSync(dist, { recursive: true });
 const out = path.join(dist, `shomer-einayim-${version}.zip`);
 rmSync(out, { force: true });
 execFileSync('zip', ['-r', '-q', out, '.', '-x', '.*'], { cwd: path.join(root, 'extension'), stdio: 'inherit' });
+// רישיונות בתוך החבילה
+execFileSync('zip', ['-q', '-j', out, path.join(root, 'LICENSE'), path.join(root, 'THIRD_PARTY.md')], { stdio: 'inherit' });
 console.log('נוצר: ' + path.relative(root, out));

@@ -48,6 +48,7 @@
 | [docs/ROADMAP.md](docs/ROADMAP.md) | שלבים, מה נעשה ומה הלאה |
 | [docs/KNOWN_GAPS.md](docs/KNOWN_GAPS.md) | פרצות ומגבלות ידועות, ביושר |
 | [docs/TESTING.md](docs/TESTING.md) | רשימת בדיקות ידניות אחרי כל גרסה |
+| [docs/MODEL_PLAN.md](docs/MODEL_PLAN.md) | התוכנית למודל זיהוי משלנו |
 | [CLAUDE.md](CLAUDE.md) | הנחיות לסוכן AI שממשיך לעבוד על הפרויקט |
 
 ## פיתוח
@@ -61,3 +62,6 @@ node scripts/package.mjs # יוצר dist/shomer-einayim-X.Y.Z.zip
 ```
 
 קבצי המודלים וספריית MediaPipe **לא נשמרים בגיט**. הם מורדים בבנייה (ב-GitHub Actions או אצלכם).
+
+## רישיון
+MIT (ראו `LICENSE`). רכיבים של צד שלישי: `THIRD_PARTY.md`.
