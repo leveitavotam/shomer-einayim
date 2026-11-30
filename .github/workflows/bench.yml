@@ -1,0 +1,96 @@
+# השוואת מודלים (tools/benchmark/bench.py).
+# אותם כללים כמו site-test: תוצאות רק למאגר הפרטי (ענף bench), ביומן הציבורי רק מספרים, בלי artifacts.
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      per:
+        description: 'תמונות מוויקישיתוף לכל שאילתה'
+        required: false
+        default: '25'
+      max:
+        description: 'מקסימום תמונות בסך הכול (0 = הכול)'
+        required: false
+        default: '0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+
+      - name: Latest site-test results (for real-site images + DETR labels)
+        uses: actions/checkout@v4
+        with:
+          repository: leveitavotam/shomer-einayim-reports
+          ref: results
+          token: ${{ secrets.REPORTS_TOKEN }}
+          path: site-results
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Models
+        working-directory: src
+        run: |
+          npm install --no-audit --no-fund
+          npm run fetch-assets
+          cd extension/models
+          curl -sSfL -o lite2.tflite https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite2/resolve/main/efficientdet_lite2_float32.tflite || echo "lite2 download failed"
+          for m in yolox_nano yolox_tiny yolox_s; do
+            curl -sSfL -o $m.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/$m.onnx || echo "$m download failed"
+          done
+          ls -la
+
+      - name: Python packages
+        run: |
+          pip install --quiet torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet mediapipe ultralytics onnxruntime transformers pillow requests
+
+      - name: Commons test set
+        working-directory: src
+        env:
+          PER: ${{ inputs.per }}
+        run: node tools/clip-eval/build-set.mjs --out=../evalset --per="$PER"
+
+      - name: Benchmark
+        working-directory: src
+        env:
+          MAX: ${{ inputs.max }}
+        run: python tools/benchmark/bench.py --commons=../evalset --sites=../site-results --models=extension/models --out=../out --max="$MAX"
+
+      - name: Push results to private repo (branch bench, force)
+        if: always()
+        env:
+          TOKEN: ${{ secrets.REPORTS_TOKEN }}
+        run: |
+          mkdir -p out
+          cd out
+          echo "run: ${{ github.run_id }} · src: $(git -C ../src rev-parse --short HEAD)" > RUN.txt
+          git init -q
+          git checkout -q -b bench
+          git add -A
+          git -c user.name="bench" -c user.email="bench@users.noreply.github.com" commit -q -m "bench run ${{ github.run_id }}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/leveitavotam/shomer-einayim-reports.git" bench
+          echo "results pushed to the private repo (branch: bench)"
+
+      - name: Remove local data
+        if: always()
+        run: rm -rf out evalset site-results
