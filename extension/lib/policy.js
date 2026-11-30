@@ -8,8 +8,11 @@ export const POLICY = Object.freeze({
   /** סף נמוך = מחמיר: גם זיהוי "חלש" של אדם חוסם */
   personScore: 0.12,
   faceScore: 0.3,
-  /** תמונות גדולות מזה (בפיקסלים, הצלע הארוכה) נבדקות גם בחלקים, כדי לתפוס דמויות קטנות */
-  tileThresholdPx: 640,
+  /** תמונה שמוצגת (או גודלה הטבעי) גדולה מזה נבדקת גם בחלקים, כדי לתפוס דמויות קטנות.
+   *  היה 640; הבודק האוטומטי מצא דמויות שפוספסו בתמונות שמוצגות ב-196–283 פיקסלים (D25). */
+  tileThresholdPx: 120,
+  /** מספר מרבי של חלקים לבאנר מוארך */
+  maxTiles: 8,
   /** גודל קובץ מקסימלי לבדיקה; גדול מזה נחסם */
   maxBytes: 12 * 1024 * 1024,
   /** צלע מקסימלית לציור לפני הבדיקה */
@@ -19,24 +22,33 @@ export const POLICY = Object.freeze({
 
 /**
  * מחלק תמונה לאזורים חופפים לבדיקה (בנוסף לבדיקת התמונה כולה).
+ * המודל מקטין כל קלט ל-320×320, ולכן דמויות קטנות "נעלמות". בדיקה בחלקים מגדילה אותן.
+ *  - תמונה רגילה: רשת 2×2 (או 3×3 כשהיא מוצגת גדולה מאוד), בחפיפה של 20%.
+ *  - תמונה מוארכת (באנר): ריבועים לאורך הצלע הארוכה, כדי שכל חלק יהיה קרוב לריבוע.
+ * displayPx: גודל התצוגה בפועל (פיקסלים פיזיים). תמונה שמוצגת קטנה מ-tileThresholdPx נבדקת בשלמותה בלבד.
  * @returns {{x:number,y:number,w:number,h:number}[]}
  */
 export function tilesFor(w, h, displayPx = 0) {
   const tiles = [{ x: 0, y: 0, w, h }];
   const longSide = Math.max(w, h);
-  // הרזולוציה שבודקים בה תלויה במה שהמשתמש רואה: תמונה ענקית שמוצגת קטנה
-  // לא צריכה חלוקה, כי דמות שקטנה מכדי להתגלות בבדיקה כוללת קטנה גם על המסך.
+  const shortSide = Math.min(w, h);
   const effective = displayPx > 0 ? Math.min(longSide, displayPx) : longSide;
-  if (effective <= POLICY.tileThresholdPx) return tiles;
-  const n = longSide > 1600 ? 3 : 2;
-  const cols = w >= h / 3 ? n : 1;
-  const rows = h >= w / 3 ? n : 1;
+  if (effective <= POLICY.tileThresholdPx || shortSide < 16) return tiles;
   const overlap = 0.2;
+  const aspect = longSide / shortSide;
+  let cols, rows;
+  if (aspect >= 2) {
+    // באנר: ריבועים בגובה הצלע הקצרה
+    const n = Math.min(POLICY.maxTiles, Math.ceil((aspect - overlap) / (1 - overlap)));
+    [cols, rows] = w >= h ? [n, 1] : [1, n];
+  } else {
+    const n = effective > 1600 ? 3 : 2;
+    cols = n; rows = n;
+  }
   const tw = w / (cols - (cols - 1) * overlap);
   const th = h / (rows - (rows - 1) * overlap);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (rows === 1 && cols === 1) continue;
       tiles.push({
         x: Math.round(c * tw * (1 - overlap)),
         y: Math.round(r * th * (1 - overlap)),

@@ -112,7 +112,7 @@ try {
     inp: { kind: 'image', ok: true },
     tiny: { kind: 'image', ok: true },
     bigshown: { kind: 'blocked' },
-    bigsmall: { kind: 'image', ok: true },
+    bigsmall: { kind: 'blocked' },          // D25: מ-120px בודקים גם בחלקים
     missing: { kind: 'blocked', note: /להוריד/ },
     nosrc: { kind: 'none', ok: false, opacity: '0' },
     lazy: { kind: 'image', ok: true },

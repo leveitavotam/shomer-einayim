@@ -10,7 +10,7 @@ test('decide: any person or face blocks', () => {
 });
 
 test('tiles: small image = whole only; large image = whole + overlapping grid covering everything', () => {
-  assert.equal(tilesFor(400, 300).length, 1);
+  assert.equal(tilesFor(110, 100).length, 1);
   for (const [w, h] of [[1200, 800], [3000, 2000], [2000, 100], [100, 2000]]) {
     const tiles = tilesFor(w, h);
     assert.ok(tiles.length > 1, `${w}x${h}`);
@@ -33,14 +33,22 @@ test('shadow-DOM CSS in content.js matches hide.css', () => {
 });
 
 test('tiles depend on displayed size: big image shown small = no tiles; shown big = tiles', () => {
-  assert.equal(tilesFor(2000, 1500, 300).length, 1);
+  assert.equal(tilesFor(2000, 1500, 110).length, 1);
+  assert.ok(tilesFor(2000, 1500, 300).length > 1);
   assert.ok(tilesFor(2000, 1500, 1200).length > 1);
   assert.ok(tilesFor(2000, 1500, 0).length > 1, 'unknown display size must tile (safe default)');
-  assert.equal(tilesFor(500, 400, 2000).length, 1, 'small natural image never tiles');
+  assert.equal(tilesFor(110, 100, 2000).length, 1, 'small natural image never tiles');
 });
 
 test('cache bucket: only known small display is S', () => {
   assert.equal(displayBucket(0), 'L');
-  assert.equal(displayBucket(300), 'S');
+  assert.equal(displayBucket(100), 'S');
   assert.equal(displayBucket(POLICY.tileThresholdPx + 1), 'L');
+});
+
+test('banner is split into near-square tiles', () => {
+  const t = tilesFor(300, 93, 227);
+  assert.ok(t.length >= 4, String(t.length));
+  for (const x of t.slice(1)) assert.ok(x.w / x.h < 1.6 && x.h / x.w < 1.6, JSON.stringify(x));
+  assert.ok(t.slice(1).some((x) => x.x + x.w >= 299));
 });
