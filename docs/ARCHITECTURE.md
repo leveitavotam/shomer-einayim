@@ -36,9 +36,10 @@ offscreen.js (מסמך נסתר של התוסף)
       ├ מונפש (GIF/APNG/WebP/AVIF/SVG עם אנימציה) → חסום
       ├ פענוח → קטן מ-24×24 → מאושר בלי מודל
       ├ ציור על רקע לבן; התמונה כולה + אזורים חופפים (lib/policy.js: tilesFor)
-      ├ EfficientDet-Lite0 (category=person, סף 0.12) → אדם → חסום
-      ├ BlazeFace (סף 0.3) → פנים → חסום
-      └ מאושר → מחזיר dataUrl של הבייטים שנבדקו
+      ├ טביעת SHA-256 → ברשימת הדיווחים (D42) → חסום
+      ├ EfficientDet-Lite0 + BlazeFace (רצפה 0.05) → הציון הגבוה בכל האריחים
+      ├ decide() לפי הדרגה (D43; מחמירה 0.12/0.30, תקרה 0.20/0.85) → אדם/פנים → חסום
+      └ מאושר → dataUrl של הבייטים שנבדקו + ציונים, ספים, relaxed (D41)
       ▼
 content.js: מסיר srcset/sizes (וגם srcset של <source> ב-<picture>),
             קובע src=dataUrl, מוסיף data-shomer-ok → ה-CSS מציג

@@ -53,3 +53,47 @@ test('banner is split into near-square tiles', () => {
   for (const x of t.slice(1)) assert.ok(x.w / x.h < 1.6 && x.h / x.w < 1.6, JSON.stringify(x));
   assert.ok(t.slice(1).some((x) => x.x + x.w >= 299));
 });
+
+// ---- D41/D43: דרגות, תקרה, ציונים
+import { LEVELS, LEVEL_ORDER, DEFAULT_LEVEL, CEILING, clampPolicy, levelThresholds, normalizeLevel, isMoreLenient } from '../extension/lib/policy.js';
+
+test('levels: default is strict; no level is above the ceiling', () => {
+  assert.equal(DEFAULT_LEVEL, 'strict');
+  assert.deepEqual(levelThresholds(undefined), { personScore: 0.12, faceScore: 0.3 });
+  assert.deepEqual(levelThresholds('nonsense'), levelThresholds('strict'));
+  for (const name of LEVEL_ORDER) {
+    const t = LEVELS[name];
+    assert.ok(t.personScore <= CEILING.personScore && t.faceScore <= CEILING.faceScore, name);
+  }
+  assert.ok(CEILING.personScore <= 0.2, 'person 0.25 already let a clear figure through (site-test 2026-12-02)');
+});
+
+test('clampPolicy: values above the ceiling or invalid are clamped / reset', () => {
+  assert.deepEqual(clampPolicy({ personScore: 0.9, faceScore: 1 }), { personScore: CEILING.personScore, faceScore: CEILING.faceScore });
+  assert.deepEqual(clampPolicy({ personScore: 'x', faceScore: NaN }), { personScore: 0.12, faceScore: 0.3 });
+  assert.deepEqual(clampPolicy(null), { personScore: 0.12, faceScore: 0.3 });
+});
+
+test('decide: thresholds per level, and "relaxed" marks what strict would have blocked', () => {
+  const mid = { maxPerson: 0.15, maxFace: 0.5 };
+  assert.equal(decide(mid, levelThresholds('strict')).ok, false);
+  const n = decide(mid, levelThresholds('normal'));
+  assert.equal(n.ok, true);
+  assert.equal(n.relaxed, true);
+  const clean = decide({ maxPerson: 0.06, maxFace: 0.1 }, levelThresholds('normal'));
+  assert.equal(clean.ok, true);
+  assert.equal(clean.relaxed, false);
+  assert.equal(decide({ maxPerson: 0.19, maxFace: 0 }, levelThresholds('normal')).reason, 'person');
+  // גם אם מישהו מעביר ספים גבוהים – התקרה גוברת
+  assert.equal(decide({ maxPerson: 0.21, maxFace: 0 }, { personScore: 0.9, faceScore: 0.9 }).ok, false);
+  assert.equal(decide({ maxPerson: 0, maxFace: 0.86 }, { personScore: 0.9, faceScore: 0.99 }).ok, false);
+});
+
+test('level changes: only moving to a more lenient level needs confirmation', () => {
+  assert.equal(isMoreLenient('strict', 'normal'), true);
+  assert.equal(isMoreLenient('normal', 'lenient'), true);
+  assert.equal(isMoreLenient('lenient', 'strict'), false);
+  assert.equal(isMoreLenient('strict', 'strict'), false);
+  assert.equal(normalizeLevel('lenient'), 'lenient');
+  assert.equal(normalizeLevel('__proto__'), 'strict');
+});

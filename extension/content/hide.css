@@ -39,6 +39,13 @@ html[data-shomer-mark] input[data-shomer-ok]:not([data-shomer-ph]) {
   outline-offset: -3px !important;
 }
 
+/* D41: מסגרת כתומה – תמונה שאושרה רק בזכות דרגה מקלה (בדרגה המחמירה הייתה נחסמת) */
+html[data-shomer-mark] img[data-shomer-ok][data-shomer-relaxed]:not([data-shomer-ph]),
+html[data-shomer-mark] input[data-shomer-ok][data-shomer-relaxed]:not([data-shomer-ph]) {
+  outline: 3px solid #f79009 !important;
+  outline-offset: -3px !important;
+}
+
 /* סינון טקסט: כתבה שהוסתרה (ההודעה מוצגת לפניה) */
 [data-shomer-text-hidden] {
   display: none !important;

@@ -5,6 +5,7 @@
 //  3. בהתקנה – להחיל את הסינון גם על לשוניות שכבר פתוחות.
 
 import { SITE_DEFAULTS, normalizeHost, baseDomain, localDecision, dohBlocked } from './lib/sites.js';
+import { DEFAULT_LEVEL, normalizeLevel, isMoreLenient, levelThresholds } from './lib/policy.js';
 import './content/textfilter-lib.js';   // מגדיר את globalThis.__shomerText (לחסימת חיפושים, D34)
 const T = globalThis.__shomerText;
 
@@ -14,6 +15,7 @@ let creating = null;
 async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) return;
   if (!creating) {
+    blocklistSent = null;                 // מסמך חדש – צריך לשלוח לו שוב את רשימת החסימה (D42)
     creating = chrome.offscreen.createDocument({
       url: OFFSCREEN_PATH,
       reasons: ['WORKERS', 'BLOBS'],
@@ -21,6 +23,29 @@ async function ensureOffscreen() {
     }).finally(() => { creating = null; });
   }
   await creating;
+}
+
+// ---- תמונות שהמשתמש דיווח שהיו צריכות להיחסם (D42)
+// imageBlock: {urls: [...], hashes: [...]} – נשמר מקומית בלבד. כתובת ← נחסמת כאן; טביעה ← נחסמת במנוע.
+let blocklistSent = null;
+let blockedUrls = new Set();
+async function loadImageBlock() {
+  const { imageBlock } = await chrome.storage.local.get({ imageBlock: { urls: [], hashes: [] } });
+  blockedUrls = new Set(imageBlock.urls || []);
+  return imageBlock;
+}
+function syncBlocklist() {
+  if (!blocklistSent) {
+    blocklistSent = loadImageBlock().then((b) =>
+      chrome.runtime.sendMessage({ target: 'offscreen', type: 'blocklist', hashes: b.hashes || [] })
+    ).catch((e) => { blocklistSent = null; throw e; });
+  }
+  return blocklistSent;
+}
+
+async function getLevel() {
+  const { imageLevel } = await chrome.storage.local.get({ imageLevel: DEFAULT_LEVEL });
+  return normalizeLevel(imageLevel);
 }
 
 async function getMode() {
@@ -31,8 +56,11 @@ async function getMode() {
 async function handleVerify(url, displayPx, page) {
   // גם במצב "חסימה מלאה" פונים למנוע – רק כדי לקבל את מידות התמונה לתמונה החלופית.
   const mode = await getMode();
+  const level = await getLevel();
   await ensureOffscreen();
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page });
+  await syncBlocklist();          // חובה לפני בדיקה: אחרת תמונה מדווחת עלולה לעבור (fail-closed)
+  if (blockedUrls.has(url)) return { ok: false, reason: 'reported' };
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level });
   if (res && mode === 'block-all') { res.ok = false; delete res.dataUrl; }   // חגורת ביטחון
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
 }
@@ -49,8 +77,25 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     (async () => {
       await ensureOffscreen();
       const status = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'status' });
-      return { ...(status || {}), mode: await getMode(), searchSuggestions: await searchSuggestionsStatus() };
+      return { ...(status || {}), mode: await getMode(), level: await getLevel(), searchSuggestions: await searchSuggestionsStatus() };
     })().then(sendResponse, (e) => sendResponse({ error: String(e) }));
+    return true;
+  }
+
+  if (msg.type === 'shomer:setLevel') {
+    // D43: הקלה (מעבר לדרגה מקלה יותר) רק עם אישור מפורש מחלון התוסף. החמרה – מיידית.
+    (async () => {
+      const level = normalizeLevel(msg.level);
+      const cur = await getLevel();
+      if (isMoreLenient(cur, level) && msg.confirmed !== true) return { level: cur, needConfirm: true };
+      await chrome.storage.local.set({ imageLevel: level });
+      return { level };
+    })().then(sendResponse, (e) => sendResponse({ error: String(e) }));
+    return true;
+  }
+
+  if (msg.type === 'shomer:missReport') {
+    saveMissReport(msg.report, _sender).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
     return true;
   }
 
@@ -271,3 +316,57 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
     if (textFilter) await chrome.storage.local.set({ textFilter: T.mergeSettings(textFilter, T.DEFAULTS) });
   } catch (_) { /* ignore */ }
 });
+
+// ======================================================================= דיווח על פספוס (D42)
+// קליק ימני על תמונה ← "הייתה צריכה להיחסם". סקריפט התוכן יודע איזו תמונה (הכתובת המקורית, הציונים),
+// מחליף אותה מיד בתמונה חלופית ושולח לכאן את הדיווח. כאן: שמירה מקומית + רשימת חסימה.
+const MENU_ID = 'shomer-report-miss';
+function createMenu() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU_ID, title: 'שומר עיניים: התמונה הזו הייתה צריכה להיחסם', contexts: ['image'] }, () => void chrome.runtime.lastError);
+  });
+}
+chrome.runtime.onInstalled.addListener(createMenu);
+chrome.runtime.onStartup.addListener(createMenu);
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== MENU_ID || !tab || tab.id == null) return;
+  chrome.tabs.sendMessage(tab.id, { type: 'shomer:reportMiss' }, { frameId: info.frameId || 0 }).catch(() => {});
+});
+
+const MAX_IMAGE_REPORTS = 1000;
+const MAX_BLOCKED = 5000;
+async function saveMissReport(r, sender) {
+  if (!r || typeof r !== 'object') return { ok: false };
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) / 1000 : undefined);
+  const url = str(r.url, 2000);
+  const hash = /^[0-9a-f]{64}$/.test(r.hash || '') ? r.hash : '';
+  const page = str(sender && (sender.url || (sender.tab && sender.tab.url)), 500);
+  let host = '';
+  try { host = new URL(page).hostname; } catch (_) { /* ignore */ }
+  const report = {
+    t: Date.now(), url: url.startsWith('data:') ? url.slice(0, 40) + '…' : url, page, host, hash,
+    w: num(r.w), h: num(r.h), displayPx: num(r.displayPx), reason: str(r.reason, 30),
+    pmax: num(r.pmax), fmax: num(r.fmax), level: normalizeLevel(r.level), relaxed: !!r.relaxed,
+    thr: levelThresholds(r.level), tilesN: num(r.tilesN), version: chrome.runtime.getManifest().version
+  };
+  const v = await chrome.storage.local.get({ imageReports: [], imageBlock: { urls: [], hashes: [] } });
+  const reports = v.imageReports.concat([report]).slice(-MAX_IMAGE_REPORTS);
+  const add = (arr, x) => (x && !arr.includes(x) ? arr.concat([x]).slice(-MAX_BLOCKED) : arr);
+  const imageBlock = {
+    urls: url && !url.startsWith('data:') ? add(v.imageBlock.urls || [], url) : (v.imageBlock.urls || []),
+    hashes: add(v.imageBlock.hashes || [], hash)
+  };
+  await chrome.storage.local.set({ imageReports: reports, imageBlock });
+  return { ok: true };
+}
+
+chrome.storage.onChanged.addListener((ch) => {
+  if (ch.imageBlock) {
+    blockedUrls = new Set((ch.imageBlock.newValue && ch.imageBlock.newValue.urls) || []);
+    blocklistSent = null;
+    chrome.offscreen.hasDocument().then((has) => has && syncBlocklist()).catch(() => {});
+  }
+});
+

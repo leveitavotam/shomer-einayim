@@ -156,11 +156,35 @@ function renderSiteReports() {
   });
 }
 
+// ---------------------------------------------------------------- דיווחים על תמונות (D42)
+const LEVEL_TEXT = { strict: 'מחמירה', normal: 'רגילה', lenient: 'מקלה' };
+function renderImageReports(list) {
+  const box = $('img-reports');
+  box.textContent = '';
+  $('img-rep-count').textContent = list.length ? `(${list.length})` : '(אין)';
+  const p = (v) => (typeof v === 'number' ? Math.round(v * 100) + '%' : '–');
+  for (const r of list.slice().reverse().slice(0, 200)) {
+    const div = document.createElement('div');
+    div.className = 'report';
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${new Date(r.t).toLocaleString('he-IL')} · ${r.host || '?'} · ${r.w || '?'}×${r.h || '?'} (מוצגת ${r.displayPx || '?'}px) · ` +
+      `אדם ${p(r.pmax)}, פנים ${p(r.fmax)} · דרגה ${LEVEL_TEXT[r.level] || r.level}${r.relaxed ? ' · אושרה בזכות הקלה' : ''}`;
+    const u = document.createElement('div');
+    u.className = 'snip';
+    u.dir = 'ltr';
+    u.textContent = r.url;
+    div.append(meta, u);
+    box.append(div);
+  }
+}
+
 // ---------------------------------------------------------------- ייצוא / ייבוא
 async function doExport() {
-  const v = await chrome.storage.local.get({ textLog: [], textReports: [], siteReports: [] });
+  const v = await chrome.storage.local.get({ textLog: [], textReports: [], siteReports: [], imageReports: [], imageBlock: { urls: [], hashes: [] } });
   const data = {
-    app: 'shomer-einayim', kind: 'text-export', format: 2,
+    app: 'shomer-einayim', kind: 'text-export', format: 3,
+    imageReports: v.imageReports, imageBlock: v.imageBlock,
     version: chrome.runtime.getManifest().version, exportedAt: new Date().toISOString(),
     settings, reports: v.textReports, log: v.textLog,
     site, siteReports: v.siteReports
@@ -171,7 +195,7 @@ async function doExport() {
   a.download = `shomer-einayim-text-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  flash($('io-msg'), `יוצאו ${data.reports.length} דיווחים ו-${data.log.length} רשומות יומן`);
+  flash($('io-msg'), `יוצאו ${data.reports.length} דיווחי טקסט, ${data.imageReports.length} דיווחי תמונות ו-${data.log.length} רשומות יומן`);
 }
 
 async function doImport(file) {
@@ -187,6 +211,21 @@ async function doImport(file) {
       siteReports = siteReports.concat((data.siteReports || []).filter((r) => !have.has(`${r.t}|${r.host}`)));
       await chrome.storage.local.set({ siteReports });
       fillSite(); renderSiteReports();
+    }
+    if (data.imageReports || data.imageBlock) {
+      // ייבוא רק מוסיף לחסימה, אף פעם לא מסיר
+      const iv = await chrome.storage.local.get({ imageReports: [], imageBlock: { urls: [], hashes: [] } });
+      const k = (r) => `${r.t}|${r.url}`;
+      const haveI = new Set(iv.imageReports.map(k));
+      const imageReports = iv.imageReports.concat((data.imageReports || []).filter((r) => r && !haveI.has(k(r)))).slice(-1000);
+      const uniq = (a) => Array.from(new Set(a.filter((x) => typeof x === 'string' && x))).slice(-5000);
+      const ib = data.imageBlock || {};
+      const imageBlock = {
+        urls: uniq([...(iv.imageBlock.urls || []), ...(ib.urls || [])].filter((x) => /^https?:/.test(x))),
+        hashes: uniq([...(iv.imageBlock.hashes || []), ...(ib.hashes || [])].filter((x) => /^[0-9a-f]{64}$/.test(x)))
+      };
+      await chrome.storage.local.set({ imageReports, imageBlock });
+      renderImageReports(imageReports);
     }
     const v = await chrome.storage.local.get({ textLog: [], textReports: [] });
     const key = (r) => `${r.t}|${r.url}`;
@@ -209,7 +248,9 @@ function renderLogCount() {
 
 // ---------------------------------------------------------------- אתחול
 (async () => {
-  const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [] });
+  const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [], imageReports: [] });
+  renderImageReports(v.imageReports);
+  chrome.storage.onChanged.addListener((ch) => { if (ch.imageReports) renderImageReports(ch.imageReports.newValue || []); });
   if (v.textFilter) settings = v.textFilter;
   if (v.siteFilter) site = { ...site, ...v.siteFilter };
   siteReports = v.siteReports;

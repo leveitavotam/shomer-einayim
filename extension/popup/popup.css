@@ -24,3 +24,6 @@ h1 { font-size: 18px; margin: 0 0 10px; }
 .bad { color: #b42318; }
 footer { color: #6b7280; font-size: 11px; text-align: center; }
 details summary { cursor: pointer; font-weight: 600; }
+.warn { color: #b54708; }
+.confirm { background: #fffaeb; border: 1px solid #fec84b; border-radius: 6px; padding: 8px; margin: 6px 0; }
+.confirm button { margin-top: 6px; }

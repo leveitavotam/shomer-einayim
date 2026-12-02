@@ -109,6 +109,8 @@ try {
         note: (svg.match(/font-weight="600" fill="#b42318">([^<]*)</) || [])[1] || '',
         title: el.getAttribute('title') || '',
         outline: getComputedStyle(el).outlineStyle,
+        outlineColor: getComputedStyle(el).outlineColor,
+        relaxed: el.hasAttribute('data-shomer-relaxed'),
         opacity: getComputedStyle(el).opacity
       };
     };
@@ -121,7 +123,8 @@ try {
   });
 
   const expect = {
-    ok: { kind: 'image', ok: true, outline: 'solid' },
+    ok: { kind: 'image', ok: true, outline: 'solid', title: /אושרה · דמות אדם 0% \(סף 12%\)/, relaxed: false },
+    midface: { kind: 'blocked', note: /פנים \(ודאות 50%\)/ },
     person: { kind: 'blocked', note: /דמות אדם/, outline: 'none' },
     face: { kind: 'blocked', note: /פנים/ },
     low: { kind: 'blocked', note: /דמות אדם \(ודאות 20%\)/ },
@@ -129,7 +132,7 @@ try {
     srcset: { kind: 'blocked' },
     picimg: { kind: 'blocked' },
     inp: { kind: 'image', ok: true },
-    tiny: { kind: 'image', ok: true },
+    tiny: { kind: 'image', ok: true, title: /זעירה/ },
     bigshown: { kind: 'blocked' },
     bigsmall: { kind: 'blocked' },          // D25: מ-120px בודקים גם בחלקים
     missing: { kind: 'blocked', note: /להוריד/ },
@@ -167,6 +170,64 @@ try {
   });
   if (status.suggest !== false) { failures++; console.log('✗ searchSuggestEnabled', JSON.stringify(status)); }
   else console.log('✓ searchSuggestEnabled=false');
+
+  // ---------------- דרגות חסימה + שקיפות + דיווח על פספוס (D41–D43)
+  {
+    const extId0 = new URL(sw.url()).host;
+    const ctl = await ctx.newPage();
+    await ctl.goto(`chrome-extension://${extId0}/popup/popup.html`);
+    const send = (m) => ctl.evaluate((mm) => chrome.runtime.sendMessage(mm), m);
+    const r1 = await send({ type: 'shomer:setLevel', level: 'normal' });
+    const r2 = await send({ type: 'shomer:setLevel', level: 'normal', confirmed: true });
+    if (!r1.needConfirm || r2.level !== 'normal') { failures++; console.log('✗ setLevel confirm', JSON.stringify([r1, r2])); }
+    else console.log('✓ lenient level needs confirmation');
+    const lp = await ctx.newPage();
+    await lp.goto(base + '?level-test');      // כתובת ייחודית, כדי למצוא את הלשונית
+    await lp.waitForTimeout(5000);
+    const lv = await lp.evaluate(() => {
+      const g = (id) => { const el = document.getElementById(id); const src = el.getAttribute('src') || '';
+        return { kind: src.startsWith('data:image/svg') ? 'svg' : src.startsWith('data:image/') ? 'image' : 'other',
+          relaxed: el.hasAttribute('data-shomer-relaxed'), title: el.getAttribute('title') || '', color: getComputedStyle(el).outlineColor }; };
+      return { midface: g('midface'), ok: g('ok'), person: g('person'), low: g('low') };
+    });
+    const lvOk = lv.midface.kind === 'image' && lv.midface.relaxed && /247, 144, 9/.test(lv.midface.color) &&
+      /בדרגה המחמירה הייתה נחסמת/.test(lv.midface.title) && /דרגה רגילה/.test(lv.midface.title) &&
+      lv.ok.kind === 'image' && !lv.ok.relaxed && lv.person.kind === 'svg' && lv.low.kind === 'svg';
+    if (!lvOk) { failures++; console.log('✗ normal level', JSON.stringify(lv)); }
+    else console.log('✓ normal level: mid face shown with orange frame + title; person (0.9) and low person (0.2) still blocked');
+    if (shot) await lp.screenshot({ path: shot.replace(/\.png$/, '-level.png') });
+
+    // דיווח: קליק ימני על התמונה ← (כמו לחיצה בתפריט) הודעה ללשונית
+    await lp.click('#midface', { button: 'right' });
+    const sent = await sw.evaluate(async (u) => {
+      const tabs = await chrome.tabs.query({});
+      const t = tabs.find((x) => x.url === u);
+      return chrome.tabs.sendMessage(t.id, { type: 'shomer:reportMiss' }, { frameId: 0 });
+    }, lp.url());
+    await lp.waitForTimeout(800);
+    const afterRep = await lp.evaluate(() => (document.getElementById('midface').getAttribute('src') || '').slice(0, 20));
+    const st = await sw.evaluate(async () => chrome.storage.local.get({ imageReports: [], imageBlock: {} }));
+    const rep0 = st.imageReports[0] || {};
+    if (!sent.ok || !afterRep.startsWith('data:image/svg') || st.imageReports.length !== 1 || !/magenta\.png$/.test(rep0.url) ||
+        rep0.level !== 'normal' || !rep0.relaxed || rep0.fmax !== 0.5 || (st.imageBlock.hashes || []).length !== 1) {
+      failures++; console.log('✗ miss report', JSON.stringify({ sent, afterRep, st }));
+    } else console.log('✓ miss report: hidden immediately, saved with scores, blocklisted');
+    // אותה תמונה מכתובת אחרת (אותם בייטים) ← נחסמת לפי הטביעה; ובטעינה מחדש – לפי הכתובת
+    await lp.evaluate(() => { document.getElementById('ok').src = '/magenta.png?copy=1'; });
+    await lp.reload();
+    await lp.waitForTimeout(4000);
+    const rel = await lp.evaluate(() => ['midface'].map((id) => { const el = document.getElementById(id);
+      return (el.getAttribute('title') || '') + '|' + (el.getAttribute('src') || '').slice(0, 15); }));
+    await lp.evaluate(() => { document.getElementById('ok').src = '/magenta.png?copy=1'; });
+    await lp.waitForTimeout(3000);
+    const copy = await lp.evaluate(() => { const el = document.getElementById('ok'); return (el.getAttribute('title') || '') + '|' + (el.getAttribute('src') || '').slice(0, 15); });
+    if (!/דווחה/.test(rel[0]) || !/דווחה/.test(copy)) { failures++; console.log('✗ reported stays blocked', JSON.stringify({ rel, copy })); }
+    else console.log('✓ reported image blocked after reload and from another URL (hash)');
+    const r3 = await send({ type: 'shomer:setLevel', level: 'strict' });
+    if (r3.level !== 'strict') { failures++; console.log('✗ back to strict', JSON.stringify(r3)); } else console.log('✓ stricter level needs no confirmation');
+    await sw.evaluate(() => chrome.storage.local.set({ imageReports: [], imageBlock: { urls: [], hashes: [] } }));
+    await lp.close(); await ctl.close();
+  }
 
   // ---------------- חסימת אתרים + חיפוש בטוח (D31)
   const port = server.address().port;

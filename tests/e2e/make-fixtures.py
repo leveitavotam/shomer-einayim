@@ -20,6 +20,7 @@ card('gray.png', None)
 card('red.png', (255, 0, 0))
 card('green.png', (0, 255, 0))
 card('blue.png', (0, 0, 255))
+card('magenta.png', (255, 0, 255))
 card('big.jpg', None, (1600, 1200))
 
 # אדום קטן בפינה של תמונה גדולה: נתפס רק בבדיקה בחלקים

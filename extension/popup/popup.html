@@ -14,6 +14,8 @@
     <div class="row"><span>תמונות שנבדקו:</span> <strong id="checked">–</strong></div>
     <div class="row"><span>הוצגו:</span> <strong id="approved">–</strong></div>
     <div class="row"><span>נחסמו:</span> <strong id="blocked">–</strong></div>
+    <div class="row" id="relaxed-row" hidden><span>אושרו רק בזכות הקלה:</span> <strong id="relaxed" class="warn">–</strong></div>
+    <div class="row" id="reported-row" hidden><span>נחסמו לפי הדיווחים שלך:</span> <strong id="reported">–</strong></div>
     <div class="row"><span>הצעות חיפוש בשורת הכתובת:</span> <strong id="suggest">–</strong></div>
   </section>
 
@@ -29,9 +31,9 @@
     </label>
     <label class="opt">
       <input type="checkbox" id="mark">
-      <span><b>מסגרת ירוקה</b> סביב כל תמונה שנבדקה ואושרה. תמונה אמיתית בלי מסגרת = לא עברה דרך התוסף (לדווח!)</span>
+      <span><b>מסגרת ירוקה</b> סביב כל תמונה שנבדקה ואושרה. <b style="color:#b54708">כתומה</b> = אושרה רק בזכות דרגה מקלה. תמונה אמיתית בלי מסגרת = לא עברה דרך התוסף (לדווח!)</span>
     </label>
-    <div class="note">ריחוף עם העכבר מעל תמונה חסומה מציג את הסיבה גם כשמצב האבחון כבוי. השינוי חל על תמונות שייבדקו מעכשיו.</div>
+    <div class="note">ריחוף עם העכבר מעל תמונה מציג למה נחסמה או למה אושרה (ציונים וספים), גם כשמצב האבחון כבוי. השינוי חל על תמונות שייבדקו מעכשיו.</div>
   </details>
 
   <section class="card">
@@ -45,6 +47,27 @@
       <span><b>חסימה מלאה</b> – אף תמונה לא מוצגת</span>
     </label>
     <div class="note">שינוי המצב חל על דפים שייטענו מעכשיו.</div>
+  </section>
+
+  <section class="card">
+    <div class="label">דרגת חסימה (במצב סינון)</div>
+    <label class="opt">
+      <input type="radio" name="level" value="strict">
+      <span><b>מחמירה</b> (מומלץ) – גם זיהוי חלש של אדם או פנים חוסם. הרבה תמונות בלי אנשים נחסמות בטעות</span>
+    </label>
+    <label class="opt">
+      <input type="radio" name="level" value="normal">
+      <span><b>רגילה</b> – הרבה פחות חסימות שגויות. עלולות לעבור דמויות קטנות ורחוקות</span>
+    </label>
+    <label class="opt">
+      <input type="radio" name="level" value="lenient">
+      <span><b>מקלה</b> – הכי מעט חסימות שגויות. זו התקרה: אין דרגה מקלה יותר</span>
+    </label>
+    <div id="level-confirm" class="confirm" hidden>
+      <div>מעבר לדרגה מקלה יותר: יוצגו יותר תמונות, ועלולות לעבור דמויות קטנות. להמשיך?</div>
+      <button id="level-yes">כן, להקל</button> <button id="level-no">ביטול</button>
+    </div>
+    <div class="note">תמונה שעברה ולא הייתה צריכה: קליק ימני עליה ← "שומר עיניים: התמונה הזו הייתה צריכה להיחסם". השינוי חל על דפים שייטענו מעכשיו.</div>
   </section>
 
   <section class="card">

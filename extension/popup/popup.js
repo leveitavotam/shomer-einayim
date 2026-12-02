@@ -25,6 +25,10 @@ async function refresh() {
   $('checked').textContent = s.checked ?? '–';
   $('approved').textContent = s.approved ?? '–';
   $('blocked').textContent = s.blocked ?? '–';
+  $('relaxed').textContent = s.relaxed ?? 0;
+  $('relaxed-row').hidden = !(s.relaxed > 0 || (s.level && s.level !== 'strict'));
+  $('reported').textContent = s.reported ?? 0;
+  $('reported-row').hidden = !(s.reported > 0);
   const sg = $('suggest');
   if (s.searchSuggestions) {
     sg.textContent = s.searchSuggestions.off ? 'כבויות' : 'פעילות!';
@@ -37,7 +41,7 @@ async function refresh() {
   const LABELS = {
     person: 'דמות אדם', face: 'פנים', animated: 'מונפשת', fetch: 'שגיאת הורדה',
     decode: 'שגיאת פענוח', 'unknown-format': 'סוג קובץ לא מוכר', 'model-not-ready': 'מנוע לא מוכן',
-    'detect-error': 'שגיאת בדיקה', 'block-all': 'חסימה מלאה', 'bad-url': 'כתובת לא תקינה'
+    'detect-error': 'שגיאת בדיקה', 'block-all': 'חסימה מלאה', 'bad-url': 'כתובת לא תקינה', reported: 'דווחה על ידך'
   };
   const skip = new Set(['tiny', 'no-person']);
   const parts = Object.entries(s.reasons || {})
@@ -47,7 +51,30 @@ async function refresh() {
   $('reasons').textContent = parts.length ? parts.join(' · ') : '–';
   const mode = s.mode || 'filter';
   for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === mode;
+  if ($('level-confirm').hidden) {
+    currentLevel = s.level || 'strict';
+    for (const r of document.querySelectorAll('input[name=level]')) r.checked = r.value === currentLevel;
+  }
 }
+
+// דרגת חסימה (D43): הקלה דורשת אישור (גם הרקע אוכף זאת), החמרה – מיידית
+let currentLevel = 'strict';
+let wantedLevel = null;
+async function setLevel(level, confirmed) {
+  const r = await chrome.runtime.sendMessage({ type: 'shomer:setLevel', level, confirmed });
+  if (r && r.needConfirm) {
+    wantedLevel = level;
+    $('level-confirm').hidden = false;
+    return;
+  }
+  $('level-confirm').hidden = true;
+  refresh();
+}
+for (const r of document.querySelectorAll('input[name=level]')) {
+  r.addEventListener('change', () => setLevel(r.value, false));
+}
+$('level-yes').addEventListener('click', () => setLevel(wantedLevel, true));
+$('level-no').addEventListener('click', () => { $('level-confirm').hidden = true; wantedLevel = null; refresh(); });
 
 for (const r of document.querySelectorAll('input[name=mode]')) {
   r.addEventListener('change', async () => {

@@ -43,6 +43,11 @@ html[data-shomer-mark] input[data-shomer-ok]:not([data-shomer-ph]) {
   outline: 3px solid #22a06b !important;
   outline-offset: -3px !important;
 }
+html[data-shomer-mark] img[data-shomer-ok][data-shomer-relaxed]:not([data-shomer-ph]),
+html[data-shomer-mark] input[data-shomer-ok][data-shomer-relaxed]:not([data-shomer-ph]) {
+  outline: 3px solid #f79009 !important;
+  outline-offset: -3px !important;
+}
 [data-shomer-text-hidden] {
   display: none !important;
 }
@@ -67,6 +72,7 @@ html[data-shomer-site-pending] {
   function revoke(el) {
     approved.delete(el);
     if (el.hasAttribute(OK_ATTR)) el.removeAttribute(OK_ATTR);
+    if (el.hasAttribute('data-shomer-relaxed')) el.removeAttribute('data-shomer-relaxed');
   }
 
   function bump(el) {
@@ -239,8 +245,24 @@ html[data-shomer-site-pending] {
     'unknown-format': 'סוג קובץ לא מוכר',
     'model-not-ready': 'מנוע הבדיקה לא פעיל',
     'detect-error': 'שגיאה בבדיקה',
-    'block-all': 'מצב חסימה מלאה'
+    'block-all': 'מצב חסימה מלאה',
+    reported: 'דווחה כתמונה שצריך לחסום'
   };
+
+  const LEVEL_TEXT = { strict: 'מחמירה', normal: 'רגילה', lenient: 'מקלה' };
+  const pct = (v) => Math.round(v * 100) + '%';
+  // D41: למה תמונה אושרה – מוצג בריחוף מעל כל תמונה שהוצגה
+  function approvedText(res) {
+    if (res.reason === 'tiny') return 'אושרה: תמונה זעירה (עד 24 פיקסלים), בלי בדיקה';
+    if (typeof res.pmax !== 'number' || !res.thr) return 'אושרה: לא זוהתה דמות';
+    let t = `אושרה · דמות אדם ${pct(res.pmax)} (סף ${pct(res.thr.personScore)}) · פנים ${pct(res.fmax)} (סף ${pct(res.thr.faceScore)})`;
+    if (res.tilesN > 1) t += ` · ${res.tilesN} חלקים`;
+    t += ` · דרגה ${LEVEL_TEXT[res.level] || res.level}`;
+    if (res.relaxed) t += ' · ⚠ בדרגה המחמירה הייתה נחסמת';
+    return t;
+  }
+  // פרטי האישור של כל תמונה מוצגת – לדיווח על פספוס (D42)
+  const imgMeta = new WeakMap();
 
   function reasonText(res) {
     if (!res) return 'אין תשובה ממנוע הבדיקה';
@@ -286,6 +308,12 @@ html[data-shomer-site-pending] {
     if (res && res.ok === true && typeof res.dataUrl === 'string') {
       // נעיצה: מציגים בדיוק את הבייטים שנבדקו
       pin(img, res.dataUrl, 'img');
+      imgMeta.set(img, { url, displayPx, res: { ...res, dataUrl: undefined } });
+      if (res.relaxed) img.setAttribute('data-shomer-relaxed', '');
+      if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
+        img.setAttribute('title', 'שומר עיניים: ' + approvedText(res));
+        img.setAttribute('data-shomer-title', '');
+      }
     } else if (isTransient(res) && (retries.get(img) || 0) < MAX_RETRIES) {
       // תקלה זמנית (עומס, מנוע שעוד עולה): נשארת "ממתינה" ומנסים שוב בעוד כמה שניות
       const n = (retries.get(img) || 0) + 1;
@@ -315,7 +343,7 @@ html[data-shomer-site-pending] {
     img.removeAttribute('sizes');
     img.setAttribute('src', src);
     if (kind === 'img') img.removeAttribute('data-shomer-ph');
-    else img.setAttribute('data-shomer-ph', '');
+    else { img.setAttribute('data-shomer-ph', ''); img.removeAttribute('data-shomer-relaxed'); imgMeta.delete(img); }
     if (kind === 'img' && img.hasAttribute('data-shomer-title')) {
       img.removeAttribute('title');
       img.removeAttribute('data-shomer-title');
@@ -467,6 +495,7 @@ html[data-shomer-site-pending] {
     observer.observe(root, OBSERVE_OPTS);
     root.addEventListener('error', onLoadOrError, true);
     root.addEventListener('load', onLoadOrError, true);
+    root.addEventListener('contextmenu', onContextMenu, true);
     scan(root);
   }
 
@@ -487,6 +516,43 @@ html[data-shomer-site-pending] {
     if (t && (t.localName === 'img' || t.localName === 'input') && !isStillPinned(t)) processImg(t);
   }
 
+  // ---------------------------------------------------------------- דיווח על פספוס (D42)
+  // הרקע לא יודע על איזו תמונה לחצו (כתובת התמונה אצלו היא ה-data: שנעצנו), ולכן זוכרים את יעד הקליק הימני.
+  let lastCtx = null;
+  function onContextMenu(e) {
+    const t = e.composedPath ? e.composedPath()[0] : e.target;
+    lastCtx = t && (t.localName === 'img' || t.localName === 'input') ? t : null;
+  }
+
+  function reportMiss() {
+    const img = lastCtx;
+    const meta = img && imgMeta.get(img);
+    const st = img && approved.get(img);
+    if (!img || !meta || !st || st.kind !== 'img' || !isStillPinned(img)) return { ok: false };
+    // קודם מסתירים (מיד), אחר כך שומרים את הדיווח
+    let [w, h] = [Number(meta.res.w), Number(meta.res.h)];
+    if (!(w > 0 && h > 0)) [w, h] = attrSize(img);
+    pin(img, globalThis.__shomerPlaceholder(w, h, { kind: 'blocked', note: debugMode ? REASON_TEXT.reported : '' }), 'placeholder');
+    if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
+      img.setAttribute('title', 'שומר עיניים: ' + REASON_TEXT.reported);
+      img.setAttribute('data-shomer-title', '');
+    }
+    const r = meta.res;
+    chrome.runtime.sendMessage({ type: 'shomer:missReport', report: {
+      url: meta.url, hash: r.hash, w: r.w, h: r.h, displayPx: meta.displayPx, reason: r.reason,
+      pmax: r.pmax, fmax: r.fmax, level: r.level, relaxed: r.relaxed, tilesN: r.tilesN
+    } }).catch(() => {});
+    return { ok: true };
+  }
+
+  try {
+    chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
+      if (!msg || msg.type !== 'shomer:reportMiss') return false;
+      sendResponse(reportMiss());
+      return false;
+    });
+  } catch (_) { /* ignore */ }
+
   // ---------------------------------------------------------------- הפעלה
 
   document.addEventListener('shomer-einayim-shadow', (e) => {
@@ -496,6 +562,7 @@ html[data-shomer-site-pending] {
 
   document.addEventListener('error', onLoadOrError, true);
   document.addEventListener('load', onLoadOrError, true);
+  document.addEventListener('contextmenu', onContextMenu, true);
   observer.observe(document, OBSERVE_OPTS);
   scan(document);
   document.addEventListener('DOMContentLoaded', () => scan(document), { once: true });

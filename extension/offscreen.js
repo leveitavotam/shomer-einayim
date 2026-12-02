@@ -5,7 +5,7 @@
 
 import { FilesetResolver, ObjectDetector, FaceDetector } from './vendor/mediapipe/vision_bundle.mjs';
 import { sniffFormat, isAnimated } from './lib/formats.js';
-import { POLICY, tilesFor, decide, displayBucket } from './lib/policy.js';
+import { POLICY, LEVELS, DETECTOR_FLOOR, tilesFor, decide, displayBucket, levelThresholds, normalizeLevel } from './lib/policy.js';
 
 // MediaPipe כותב הודעות מידע פנימיות (למשל "OpenGL error checking is disabled")
 // שמופיעות בדף השגיאות של התוסף ומבלבלות. מסננים רק אותן.
@@ -27,7 +27,9 @@ const state = {
   reasons: {},
   delegate: null,
   totalMs: 0,
-  timed: 0
+  timed: 0,
+  relaxed: 0,        // אושרו רק בזכות דרגה מקלה (D41)
+  reported: 0        // נחסמו כי המשתמש דיווח עליהן (D42)
 };
 
 let objectDetector = null;
@@ -40,14 +42,14 @@ const ready = (async () => {
       const obj = await ObjectDetector.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: chrome.runtime.getURL('models/object_detector.tflite'), delegate },
         runningMode: 'IMAGE',
-        scoreThreshold: POLICY.personScore,
+        scoreThreshold: DETECTOR_FLOOR,      // D41: ההחלטה לפי הדרגה, ב-decide()
         maxResults: 25,
         categoryAllowlist: ['person']
       });
       const face = await FaceDetector.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: chrome.runtime.getURL('models/face_detector.tflite'), delegate },
         runningMode: 'IMAGE',
-        minDetectionConfidence: POLICY.faceScore
+        minDetectionConfidence: DETECTOR_FLOOR
       });
       return [obj, face];
     };
@@ -211,10 +213,14 @@ function drawTile(source, t) {
 // ורושמים כל זיהוי (ציון, גודל יחסי, אריח). ההחלטה עצמה זהה: חסום אם יש אדם או פנים באחד האריחים.
 let diagDetail = false;
 
-function detectOn(source, w, h, displayPx) {
-  const found = { persons: 0, faces: 0, maxPerson: 0, maxFace: 0 };
+// thr: ספי הדרגה. עוצרים מוקדם רק כשיש זיהוי שחוסם; לתמונה שתאושר כל האריחים נבדקים בכל מקרה,
+// ולכן maxPerson/maxFace הם הציונים הגבוהים ביותר בתמונה כולה (D41).
+function detectOn(source, w, h, displayPx, thr) {
+  const found = { maxPerson: 0, maxFace: 0 };
   const det = diagDetail ? [] : null;
+  const S = LEVELS.strict;
   const tiles = tilesFor(w, h, displayPx);
+  found.tilesN = tiles.length;
   for (let ti = 0; ti < tiles.length; ti++) {
     const t = tiles[ti];
     const c = drawTile(source, t);
@@ -222,32 +228,40 @@ function detectOn(source, w, h, displayPx) {
     const obj = objectDetector.detect(c);
     for (const d of obj.detections || []) {
       for (const cat of d.categories || []) {
-        if (cat.categoryName === 'person' && cat.score >= POLICY.personScore) {
-          found.persons++;
-          found.maxPerson = Math.max(found.maxPerson, cat.score);
-          if (det && det.length < 40) {
-            const b = d.boundingBox || {};
-            det.push({ k: 'p', t: ti, s: Math.round(cat.score * 1000) / 1000, a: Math.round((b.width || 0) * (b.height || 0) / area * 1000) / 1000 });
-          }
+        if (cat.categoryName !== 'person' || !(cat.score >= DETECTOR_FLOOR)) continue;
+        found.maxPerson = Math.max(found.maxPerson, cat.score);
+        // ביומן האבחון נרשמים זיהויים מהסף המחמיר ומעלה (כמו קודם), כדי שהניתוח יישאר בר-השוואה
+        if (det && det.length < 40 && cat.score >= S.personScore) {
+          const b = d.boundingBox || {};
+          det.push({ k: 'p', t: ti, s: Math.round(cat.score * 1000) / 1000, a: Math.round((b.width || 0) * (b.height || 0) / area * 1000) / 1000 });
         }
       }
     }
-    if (found.persons && !det) return found;
+    if (!det && found.maxPerson >= thr.personScore) return found;
     const faces = faceDetector.detect(c);
     for (const d of faces.detections || []) {
-      found.faces++;
       const sc = d.categories && d.categories[0] ? d.categories[0].score : 0;
+      if (!(sc >= DETECTOR_FLOOR)) continue;
       found.maxFace = Math.max(found.maxFace, sc);
-      if (det && det.length < 40) {
+      if (det && det.length < 40 && sc >= S.faceScore) {
         const b = d.boundingBox || {};
         det.push({ k: 'f', t: ti, s: Math.round(sc * 1000) / 1000, a: Math.round((b.width || 0) * (b.height || 0) / area * 1000) / 1000,
           fw: Math.round((b.width || 0) / c.width * 1000) / 1000 });
       }
     }
-    if (found.faces && !det) return found;
+    if (!det && found.maxFace >= thr.faceScore) return found;
   }
   if (det) { found.det = det; found.tiles = tiles.map((t) => [t.w, t.h]); }
   return found;
+}
+
+// ------------------------------------------------------------------ תמונות שהמשתמש דיווח עליהן (D42)
+// הרקע שולח את הרשימה (טביעות SHA-256 של הבייטים). תמונה שנמצאת בה – נחסמת, גם מכתובת אחרת.
+let blockedHashes = new Set();
+
+async function sha256(bytes) {
+  const d = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function toDataUrl(bytes, mime) {
@@ -261,7 +275,7 @@ function toDataUrl(bytes, mime) {
 
 // mode: 'filter' – בדיקה מלאה; 'block-all' – רק מידות (לתמונה החלופית), תמיד חסום.
 // כל תשובת חסימה כוללת w/h כשהם ידועים, כדי שהתמונה החלופית תהיה באותו גודל.
-async function check(url, mode, displayPx) {
+async function check(url, mode, displayPx, level) {
   if (mode !== 'block-all') {
     await ready;
     if (!state.modelReady) return blocked('model-not-ready');
@@ -273,6 +287,10 @@ async function check(url, mode, displayPx) {
   } catch (e) {
     return blocked('fetch:' + (e && e.name === 'AbortError' ? 'timeout' : (e && e.message) || 'error'));
   }
+
+  let hash = '';
+  try { hash = await sha256(bytes); } catch (_) { /* בלי טביעה – ממשיכים; ההחלטה לפי המודל */ }
+  if (hash && blockedHashes.has(hash)) return blocked('reported');
 
   const fmt = sniffFormat(bytes);
   if (fmt.kind === 'unknown') return blocked('unknown-format');
@@ -292,16 +310,17 @@ async function check(url, mode, displayPx) {
   if (mode === 'block-all') return done(blocked('block-all'));
   if (isAnimated(bytes, fmt.kind)) return done(blocked('animated'));
 
+  const thr = levelThresholds(level);
   let verdict;
   if (decoded.w <= POLICY.tinySizePx && decoded.h <= POLICY.tinySizePx) {
     verdict = { ok: true, reason: 'tiny' };
   } else {
     try {
       const t0 = performance.now();
-      const found = await enqueue(() => detectOn(decoded.source, decoded.w, decoded.h, displayPx));
+      const found = await enqueue(() => detectOn(decoded.source, decoded.w, decoded.h, displayPx, thr));
       state.totalMs += performance.now() - t0;
       state.timed++;
-      verdict = decide(found);
+      verdict = { ...decide(found, thr), tilesN: found.tilesN };
       if (found.det) verdict = { ...verdict, det: found.det, tiles: found.tiles, pmax: found.maxPerson, fmax: found.maxFace };
     } catch (e) {
       console.error('[shomer-einayim] detect', e);
@@ -311,27 +330,33 @@ async function check(url, mode, displayPx) {
   if (!verdict.ok) return done(verdict);
 
   const dataUrl = url.startsWith('data:') ? url : await toDataUrl(bytes, fmt.mime);
-  return done({ ok: true, reason: verdict.reason, dataUrl });
+  // פרטי האישור (D41): מי אישר, הציונים, הספים, וסימון "אושרה רק בזכות הקלה"
+  return done({ ok: true, reason: verdict.reason, dataUrl, hash, level, thr,
+    pmax: verdict.pmax, fmax: verdict.fmax, relaxed: !!verdict.relaxed, tilesN: verdict.tilesN });
 }
 
-async function handleVerify(url, mode, displayPx) {
+async function handleVerify(url, mode, displayPx, level) {
   if (typeof url !== 'string' || !url) return blocked('bad-url');
   mode = mode === 'block-all' ? 'block-all' : 'filter';
+  level = normalizeLevel(level);
   displayPx = Number(displayPx) || 0;
   const bucket = displayBucket(displayPx);
   // תמונה שנבדקה בלי חלוקה (מוצגת קטנה) לא נחשבת בדוקה עבור תצוגה גדולה
   if (bucket === 'L') displayPx = 0;
-  const key = mode + '|' + bucket + '|' + url;
+  // הדרגה במפתח: תמונה שאושרה בדרגה מקלה לא נחשבת מאושרת בדרגה מחמירה
+  const key = mode + '|' + level + '|' + bucket + '|' + url;
   const hit = cacheGet(key);
   if (hit) return hit;
   if (inflight.has(key)) return inflight.get(key);
-  const p = check(url, mode, displayPx).then((res) => {
+  const p = check(url, mode, displayPx, level).then((res) => {
     state.checked++;
     if (res.ok) state.approved++; else state.blocked++;
+    if (res.ok && res.relaxed) state.relaxed++;
+    if (res.reason === 'reported') state.reported++;
     const key = res.reason.split(':')[0];
     state.reasons[key] = (state.reasons[key] || 0) + 1;
     // שגיאות זמניות (רשת, מודל לא מוכן) לא נשמרות במטמון
-    if (res.ok || ['person', 'face', 'animated', 'unknown-format', 'block-all'].includes(res.reason)) cachePut(key, res);
+    if (res.ok || ['person', 'face', 'animated', 'unknown-format', 'block-all', 'reported'].includes(res.reason)) cachePut(key, res);
     return res;
   }).finally(() => inflight.delete(key));
   inflight.set(key, p);
@@ -354,6 +379,8 @@ function logVerdict(msg, res, ms) {
     w: res.w, h: res.h,
     displayPx: Number(msg.displayPx) || 0,
     ms: Math.round(ms),
+    level: normalizeLevel(msg.level),
+    ...(res.ok && typeof res.pmax === 'number' ? { pmax: res.pmax, fmax: res.fmax, relaxed: !!res.relaxed } : {}),
     ...(res.det ? { det: res.det, tiles: res.tiles, pmax: res.pmax, fmax: res.fmax } : {})
   });
   if (verdictLog.length > LOG_MAX) verdictLog.splice(0, verdictLog.length - LOG_MAX);
@@ -372,16 +399,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     sendResponse({ diagDetail });
     return false;
   }
+  if (msg.type === 'blocklist') {
+    blockedHashes = new Set(Array.isArray(msg.hashes) ? msg.hashes : []);
+    cache.clear();                       // תמונות שאושרו קודם ונמצאות עכשיו ברשימה – ייבדקו מחדש
+    sendResponse({ n: blockedHashes.size });
+    return false;
+  }
   if (msg.type === 'verify') {
     const t0 = performance.now();
-    handleVerify(msg.url, msg.mode, msg.displayPx).then(
+    handleVerify(msg.url, msg.mode, msg.displayPx, msg.level).then(
       (res) => (logVerdict(msg, res, performance.now() - t0), sendResponse({
         ok: res.ok,
         reason: res.reason,
         dataUrl: res.ok ? res.dataUrl : undefined,
         w: res.w,
         h: res.h,
-        score: res.score
+        score: res.score,
+        // D41: פרטי האישור (רק לתמונה שאושרה)
+        ...(res.ok ? { hash: res.hash, level: res.level, thr: res.thr, pmax: res.pmax, fmax: res.fmax, relaxed: res.relaxed, tilesN: res.tilesN } : {})
       })),
       () => sendResponse(blocked('error'))
     );
