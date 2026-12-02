@@ -29,8 +29,12 @@ for site in rep['sites']:
         label = 1 if p >= 0.5 else (0 if p < 0.1 else None)
         if label is None:
             continue
-        imgs.append({'label': label, 'det': e['det'], 'disp': e.get('displayPx') or 0, 'w': e.get('w') or 0, 'h': e.get('h') or 0,
-                     'host': site['host'], 'ok': e['ok']})
+        w, h, disp = e.get('w') or 0, e.get('h') or 0, e.get('displayPx') or 0
+        # גובה הדמות הגדולה כפי שהיא נראית על המסך, בפיקסלים (hmax מ-DETR, אם נרשם)
+        shown_h = disp * h / max(w, h) if disp and w and h else h
+        hmax = (e.get('second') or {}).get('hmax')
+        imgs.append({'label': label, 'det': e['det'], 'disp': disp, 'w': w, 'h': h,
+                     'host': site['host'], 'ok': e['ok'], 'person_px': round(hmax * shown_h) if hmax is not None else None})
 
 pos = [i for i in imgs if i['label'] == 1]
 neg = [i for i in imgs if i['label'] == 0]
@@ -38,12 +42,20 @@ print(f'images with detail+label: {len(imgs)} (people {len(pos)}, no people {len
 print(f'today: missed {sum(i["ok"] for i in pos)}, false blocks {sum(not i["ok"] for i in neg)} ({sum(not i["ok"] for i in neg) / max(1, len(neg)):.0%})')
 
 
+CLEAR_PX = (60, 100, 150)
+
+
 def evaluate(name, keep):
     """keep(det, img) -> האם הזיהוי עדיין חוסם לפי הכלל"""
     blocked = lambda i: any(keep(d, i) for d in i['det'])
-    miss = sum(not blocked(i) for i in pos)
+    missed = [i for i in pos if not blocked(i)]
+    miss = len(missed)
     fp = sum(blocked(i) for i in neg)
-    print(f'{name:58s} missed {miss:3d}   false blocks {fp:4d} ({fp / max(1, len(neg)):.0%})')
+    # פספוס "ברור": הדמות נראית על המסך בגובה של לפחות CLEAR_PX פיקסלים (לפי DETR)
+    clear = {c: sum(1 for i in missed if (i['person_px'] or 0) >= c) for c in CLEAR_PX}
+    unknown = sum(1 for i in missed if i['person_px'] is None)
+    cl = '  '.join(f'>={c}px:{n}' for c, n in clear.items())
+    print(f'{name:58s} missed {miss:3d} [{cl}{f"  ?:{unknown}" if unknown else ""}]   false blocks {fp:4d} ({fp / max(1, len(neg)):.0%})')
     return miss, fp
 
 
@@ -83,3 +95,16 @@ for a in (0.01, 0.02, 0.05):
     for thr in (0.2, 0.3):
         evaluate(f'person box under {a} of tile area needs >= {thr}',
                  lambda d, i, a=a, thr=thr: d['k'] == 'f' or d['a'] >= a or d['s'] >= thr)
+
+# ---- שילובים: סף אדם × סף פנים, וכלל "דמות קטנה" (זיהוי רק באריח) מחמיר פחות
+print('\n---- grid: person threshold x face threshold')
+for pt in (0.12, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3):
+    for ft in (0.3, 0.4, 0.5, 0.6, 0.7, 0.85, 2):
+        evaluate(f'person >= {pt}, face >= {"off" if ft > 1 else ft}',
+                 lambda d, i, pt=pt, ft=ft: d['s'] >= (pt if d['k'] == 'p' else ft))
+print('\n---- whole image keeps today\'s thresholds; tile-only detections need more')
+for pt in (0.15, 0.2, 0.25, 0.3):
+    for ft in (0.4, 0.5, 0.7):
+        evaluate(f'tiles: person >= {pt}, face >= {ft}',
+                 lambda d, i, pt=pt, ft=ft: d['t'] == 0 and d['s'] >= (0.12 if d['k'] == 'p' else 0.3)
+                 or d['s'] >= (pt if d['k'] == 'p' else ft))

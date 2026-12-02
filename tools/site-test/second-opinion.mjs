@@ -40,7 +40,12 @@ async function personScore(url, page) {
       const img = await RawImage.fromBlob(blob);
       const dets = await detector(img, { threshold: 0.1, percentage: true });
       const persons = dets.filter((d) => d.label === 'person');
-      return { person: persons.length ? Math.round(Math.max(...persons.map((d) => d.score)) * 1000) / 1000 : 0, n: persons.length };
+      // גודל הדמות (לשאלה "האם היא ברורה"): גובה ושטח יחסיים של הדמות הגדולה ביותר שזוהתה בוודאות ≥ LEAK
+      const sure = persons.filter((d) => d.score >= LEAK);
+      const r3 = (v) => Math.round(v * 1000) / 1000;
+      const hmax = sure.length ? r3(Math.max(...sure.map((d) => d.box.ymax - d.box.ymin))) : 0;
+      const amax = sure.length ? r3(Math.max(...sure.map((d) => (d.box.xmax - d.box.xmin) * (d.box.ymax - d.box.ymin)))) : 0;
+      return { person: persons.length ? r3(Math.max(...persons.map((d) => d.score))) : 0, n: persons.length, hmax, amax };
     } catch (e) {
       return { error: String(e && e.message || e).slice(0, 80) };
     } finally {
