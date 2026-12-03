@@ -53,14 +53,55 @@ async function getMode() {
   return mode === 'block-all' ? 'block-all' : 'filter';
 }
 
-async function handleVerify(url, displayPx, page) {
+const GMAIL_IMAGE_ALLOW_RULE = 103;
+
+function isGmailDocument(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === 'mail.google.com';
+  } catch { return false; }
+}
+
+// כלל הרשת מתעדכן לפני שדפי Gmail מקבלים את שינוי ההגדרה ומשחזרים כתובות תמונה.
+function applyGmailNetworkRule(images) {
+  const addRules = images ? [] : [{
+    id: GMAIL_IMAGE_ALLOW_RULE,
+    priority: 2,
+    action: { type: 'allow' },
+    condition: { initiatorDomains: ['mail.google.com'], resourceTypes: ['image'] }
+  }];
+  return chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [GMAIL_IMAGE_ALLOW_RULE], addRules });
+}
+
+let gmailSettingsQueue = Promise.resolve();
+function saveGmailFilters(change) {
+  const task = gmailSettingsQueue.then(async () => {
+    const { gmailFilters } = await chrome.storage.local.get({ gmailFilters: {} });
+    const next = { images: gmailFilters.images !== false, text: gmailFilters.text !== false };
+    for (const key of ['images', 'text']) {
+      if (typeof change?.[key] === 'boolean') next[key] = change[key];
+    }
+    if (next.images !== (gmailFilters.images !== false)) await applyGmailNetworkRule(next.images);
+    try {
+      await chrome.storage.local.set({ gmailFilters: next });
+    } catch (error) {
+      if (next.images !== (gmailFilters.images !== false)) await applyGmailNetworkRule(gmailFilters.images !== false);
+      throw error;
+    }
+    return next;
+  });
+  gmailSettingsQueue = task.catch(() => {});
+  return task;
+}
+
+async function handleVerify(url, displayPx, page, partition) {
   // גם במצב "חסימה מלאה" פונים למנוע – רק כדי לקבל את מידות התמונה לתמונה החלופית.
   const mode = await getMode();
   const level = await getLevel();
   await ensureOffscreen();
   await syncBlocklist();          // חובה לפני בדיקה: אחרת תמונה מדווחת עלולה לעבור (fail-closed)
   if (blockedUrls.has(url)) return { ok: false, reason: 'reported' };
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level });
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level, partition });
   if (res && mode === 'block-all') { res.ok = false; delete res.dataUrl; }   // חגורת ביטחון
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
 }
@@ -68,8 +109,17 @@ async function handleVerify(url, displayPx, page) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target === 'offscreen') return false;
 
+  if (msg.type === 'shomer:setGmailFilters') {
+    if (_sender.url !== chrome.runtime.getURL('options/options.html')) return false;
+    saveGmailFilters(msg.change).then(sendResponse, (e) => sendResponse({ error: String(e) }));
+    return true;
+  }
+
   if (msg.type === 'shomer:verify') {
-    handleVerify(msg.url, msg.displayPx, _sender && (_sender.url || (_sender.tab && _sender.tab.url))).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+    const page = _sender.url || _sender.tab?.url;
+    const partition = isGmailDocument(_sender.origin || page) &&
+      typeof msg.partition === 'string' && /^[a-f0-9-]{36}$/.test(msg.partition) ? msg.partition : '';
+    handleVerify(msg.url, msg.displayPx, page, partition).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
     return true;
   }
 
@@ -121,7 +171,7 @@ function isCaptchaDocument(url) {
 
 // שכבת הגנה נוספת: אותו CSS כגיליון ברמת "משתמש".
 chrome.webNavigation.onCommitted.addListener(({ tabId, documentId, url }) => {
-  if (isCaptchaDocument(url)) return;
+  if (isCaptchaDocument(url) || isGmailDocument(url)) return;
   chrome.scripting.insertCSS({
     target: { tabId, documentIds: [documentId] },
     files: ['content/hide.css'],
@@ -134,11 +184,13 @@ async function protectOpenTabs() {
   for (const tab of tabs) {
     if (!tab.id || !tab.url || !/^(https?|file):/.test(tab.url)) continue;
     const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => []);
-    const documentIds = (frames || []).filter(({ documentId, url }) => documentId && !isCaptchaDocument(url))
-      .map(({ documentId }) => documentId);
-    if (!documentIds.length) continue;
-    const target = { tabId: tab.id, documentIds };
-    chrome.scripting.insertCSS({ target, files: ['content/hide.css'], origin: 'USER' }).catch(() => {});
+    const documents = (frames || []).filter(({ documentId, url }) => documentId && !isCaptchaDocument(url));
+    if (!documents.length) continue;
+    const visualIds = documents.filter(({ url }) => !isGmailDocument(url)).map(({ documentId }) => documentId);
+    if (visualIds.length) chrome.scripting.insertCSS({
+      target: { tabId: tab.id, documentIds: visualIds }, files: ['content/hide.css'], origin: 'USER'
+    }).catch(() => {});
+    const target = { tabId: tab.id, documentIds: documents.map(({ documentId }) => documentId) };
     chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/content.js', 'content/textfilter-lib.js', 'content/text.js'] }).catch(() => {});
   }
 }

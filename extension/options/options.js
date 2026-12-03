@@ -247,11 +247,41 @@ function renderLogCount() {
   $('log-count').textContent = `ביומן: ${logCount} החלטות`;
 }
 
+function fillGmailFilters(filters) {
+  $('gmail-images').checked = filters.images !== false;
+  $('gmail-text').checked = filters.text !== false;
+}
+
+async function changeGmailFilter(key, input) {
+  const checked = input.checked;
+  input.disabled = true;
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'shomer:setGmailFilters', change: { [key]: checked } });
+    if (!result || result.error) throw new Error(result?.error || 'אין תשובה מהתוסף');
+    fillGmailFilters(result);
+    flash($('gmail-saved'), 'נשמר ✓');
+  } catch (_) {
+    input.checked = !checked;
+    flash($('gmail-saved'), 'שמירת ההגדרה נכשלה');
+  } finally {
+    input.disabled = false;
+  }
+}
+
 // ---------------------------------------------------------------- אתחול
 (async () => {
-  const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [], imageReports: [] });
+  const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [], imageReports: [], gmailFilters: {} });
+  fillGmailFilters(v.gmailFilters);
+  for (const key of ['images', 'text']) {
+    const input = $('gmail-' + key);
+    input.disabled = false;
+    input.onchange = () => changeGmailFilter(key, input);
+  }
   renderImageReports(v.imageReports);
-  chrome.storage.onChanged.addListener((ch) => { if (ch.imageReports) renderImageReports(ch.imageReports.newValue || []); });
+  chrome.storage.onChanged.addListener((ch) => {
+    if (ch.imageReports) renderImageReports(ch.imageReports.newValue || []);
+    if (ch.gmailFilters) fillGmailFilters(ch.gmailFilters.newValue || {});
+  });
   if (v.textFilter) settings = T.personalSettings(v.textFilter);
   if (v.siteFilter) site = { ...site, ...v.siteFilter };
   siteReports = v.siteReports;

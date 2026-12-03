@@ -4,9 +4,14 @@
   const button = '[role="button"], button';
   const labelAttr = 'data-shomer-gmail-label';
   let scheduled = false;
+  let imagesEnabled = true;
 
   function refresh() {
     scheduled = false;
+    if (!imagesEnabled) {
+      for (const control of document.querySelectorAll(`[${labelAttr}]`)) control.removeAttribute(labelAttr);
+      return;
+    }
     for (const bar of document.querySelectorAll(toolbar)) {
       if (bar.closest('.a3s, [contenteditable="true"]')) continue;
       for (const control of bar.querySelectorAll(button)) {
@@ -27,7 +32,7 @@
   }
 
   new MutationObserver((records) => {
-    if (scheduled || !records.some(touchesToolbar)) return;
+    if (!imagesEnabled || scheduled || !records.some(touchesToolbar)) return;
     scheduled = true;
     requestAnimationFrame(refresh);
   }).observe(document.body, {
@@ -37,5 +42,13 @@
     attributes: true,
     attributeFilter: ['aria-label', 'data-tooltip', 'title']
   });
-  refresh();
+  chrome.storage.local.get({ gmailFilters: {} }).then(({ gmailFilters }) => {
+    imagesEnabled = gmailFilters.images !== false;
+    refresh();
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.gmailFilters) return;
+    imagesEnabled = changes.gmailFilters.newValue?.images !== false;
+    refresh();
+  });
 })();

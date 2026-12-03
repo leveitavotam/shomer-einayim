@@ -56,6 +56,20 @@ html[data-shomer-site-pending] {
 }
 `;
 
+  const gmail = location.protocol === 'https:' && location.hostname === 'mail.google.com';
+  let imagesEnabled = true;
+  let gmailReady = !gmail;
+  let partition = '';
+  const originals = new WeakMap();
+  const textRules = SHADOW_CSS.indexOf('[data-shomer-text-hidden]');
+  const gmailImagesCss = gmail ? new CSSStyleSheet() : null;
+  if (gmail) {
+    const gmailTextCss = new CSSStyleSheet();
+    gmailTextCss.replaceSync(SHADOW_CSS.slice(textRules));
+    gmailImagesCss.replaceSync(SHADOW_CSS.slice(0, textRules));
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, gmailTextCss, gmailImagesCss];
+  }
+
   /** @type {WeakMap<Element, {pinned: string|null, kind: string}>} */
   const approved = new WeakMap();
   const requestTokens = new WeakMap();
@@ -143,7 +157,7 @@ html[data-shomer-site-pending] {
   async function verify(url, displayPx = 0) {
     try {
       if (url.startsWith('blob:')) url = await blobUrlToDataUrl(url);
-      const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url, displayPx });
+      const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url, displayPx, partition });
       return res && typeof res === 'object' ? res : null;
     } catch (_) {
       return null; // כל תקלה = לא מאושר
@@ -241,13 +255,19 @@ html[data-shomer-site-pending] {
     else root.removeAttribute('data-shomer-mark');
   }
   try {
-    chrome.storage.local.get({ debug: true, markApproved: true }).then((v) => {
+    chrome.storage.local.get({ debug: true, markApproved: true, gmailFilters: {} }).then((v) => {
       debugMode = v.debug !== false;
       setMark(v.markApproved !== false);
+      if (gmail) {
+        gmailReady = true;
+        setGmailImages(v.gmailFilters.images !== false);
+        if (imagesEnabled) scan(document);
+      }
     }, () => {});
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
       if (ch.imageLevel || ch.mode || ch.imageBlock) invalidateImageCache();
+      if (gmail && ch.gmailFilters) setGmailImages(ch.gmailFilters.newValue?.images !== false);
       if (ch.debug) debugMode = ch.debug.newValue !== false;
       if (ch.markApproved) setMark(ch.markApproved.newValue !== false);
     });
@@ -265,15 +285,18 @@ html[data-shomer-site-pending] {
   // כל תמונה שיש לה מקור מקבלת מיד תמונה חלופית "ממתינה לבדיקה",
   // כך שרואים את ההבדל בין "אין כאן תמונה", "ממתינה" ו"נבדקה".
   function processImg(img) {
+    if (!gmailReady || !imagesEnabled) return;
     const st = approved.get(img);
     if (!(st && st.kind === 'pending' && isStillPinned(img))) {
       if (isStillPinned(img)) return;
-      revoke(img);
       const url = imageUrlOf(img);
       requestTokens.delete(img);              // תוצאה של בדיקה ישנה (למקור קודם) תתעלם
       checking.delete(img);
-      if (!url) return;                       // אין מקור – אין מה להציג
-      if ((reprocessCount.get(img) || 0) >= MAX_REPROCESS) return;
+      if (!url || (reprocessCount.get(img) || 0) >= MAX_REPROCESS) { revoke(img); return; }
+      if (gmail) {
+        img.removeAttribute(OK_ATTR);
+        img.removeAttribute('data-shomer-relaxed');
+      } else revoke(img);
       const displayPx = imageDisplayPx(img);
       const hit = cachedImage(cacheKey(url, displayPx));
       if (hit) {
@@ -342,6 +365,7 @@ html[data-shomer-site-pending] {
   }
 
   async function checkImg(img) {
+    if (!gmailReady || !imagesEnabled) return;
     let url;
     const st = approved.get(img);
     if (isStillPinned(img)) {
@@ -413,11 +437,23 @@ html[data-shomer-site-pending] {
     }
   }
 
+  const ORIGINAL_ATTRIBUTES = ['src', 'srcset', 'sizes'];
+
   function pin(img, src, kind) {
     const parent = img.parentElement;
-    if (parent && parent.tagName === 'PICTURE') {
-      for (const s of parent.querySelectorAll(':scope > source[srcset]')) s.removeAttribute('srcset');
+    const sources = parent?.tagName === 'PICTURE' ? parent.querySelectorAll(':scope > source[srcset]') : [];
+    if (gmail && !isStillPinned(img)) {
+      const previous = originals.get(img);
+      const oldPin = approved.get(img)?.pinned;
+      const attributes = ORIGINAL_ATTRIBUTES.map((name, index) => {
+        const value = img.getAttribute(name);
+        return previous && (name === 'src' ? value === oldPin : value === null) ? previous.attributes[index] : value;
+      });
+      const sourceAttrs = new Map(previous?.sources);
+      for (const source of sources) sourceAttrs.set(source, source.getAttribute('srcset'));
+      originals.set(img, { attributes, sources: sourceAttrs });
     }
+    for (const source of sources) source.removeAttribute('srcset');
     img.removeAttribute('srcset');
     img.removeAttribute('sizes');
     img.setAttribute('src', src);
@@ -444,6 +480,7 @@ html[data-shomer-site-pending] {
   }
 
   async function processSvg(svg) {
+    if (!gmailReady || !imagesEnabled) return;
     if (svg.parentElement && svg.parentElement.closest('svg')) return; // svg פנימי – מטופל ע"י החיצוני
     const r = svg.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) { revoke(svg); return; }  // לא מוצג; ResizeObserver יחזיר אותנו
@@ -456,9 +493,10 @@ html[data-shomer-site-pending] {
     revoke(svg);
     if (!bump(svg)) return;
     const token = {};
+    const revision = imagePolicyRevision;
     requestTokens.set(svg, token);
     const res = await verify(svgToDataUrl(svg, r.width, r.height));
-    if (requestTokens.get(svg) !== token) return;
+    if (!imagesEnabled || imagePolicyRevision !== revision || requestTokens.get(svg) !== token) return;
     if (res && res.ok === true) {
       approve(svg, null, 'svg');
       const cur = approved.get(svg);
@@ -518,6 +556,7 @@ html[data-shomer-site-pending] {
   }
 
   function onMutations(mutations) {
+    if (!gmailReady || !imagesEnabled) return;
     for (const m of mutations) {
       const t = m.target;
       if (m.type === 'attributes') {
@@ -579,6 +618,10 @@ html[data-shomer-site-pending] {
   }
 
   function ensureShadowStyle(root) {
+    if (gmail) {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, gmailImagesCss];
+      return;
+    }
     if (root.querySelector && root.querySelector(':scope > style[data-shomer-style]')) return;
     const style = document.createElement('style');
     style.setAttribute('data-shomer-style', '');
@@ -595,6 +638,57 @@ html[data-shomer-site-pending] {
     if (t && (t.localName === 'img' || t.localName === 'input') && !isStillPinned(t)) processImg(t);
   }
 
+  function restoreImage(img) {
+    const original = originals.get(img);
+    const pinned = approved.get(img)?.pinned;
+    if (original && img.getAttribute('src') === pinned) {
+      ORIGINAL_ATTRIBUTES.forEach((name, index) => {
+        if (name !== 'src' && img.hasAttribute(name)) return;
+        const value = original.attributes[index];
+        if (value === null) img.removeAttribute(name);
+        else img.setAttribute(name, value);
+      });
+      for (const [source, srcset] of original.sources) {
+        if (source.parentElement === img.parentElement && !source.hasAttribute('srcset')) {
+          source.setAttribute('srcset', srcset);
+        }
+      }
+    }
+    originals.delete(img);
+    imgMeta.delete(img);
+    pendingUrl.delete(img);
+    checking.delete(img);
+    img.removeAttribute('data-shomer-ph');
+    if (img.hasAttribute('data-shomer-title')) {
+      img.removeAttribute('title');
+      img.removeAttribute('data-shomer-title');
+    }
+  }
+
+  function resetGmailImages(root) {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.localName === 'img' || el.localName === 'input' || el.localName === 'svg') {
+        if (!imagesEnabled) restoreImage(el);
+        revoke(el);
+        requestTokens.delete(el);
+        reprocessCount.delete(el);
+        retries.delete(el);
+        if (imagesEnabled) handleElement(el);
+      }
+      if (el.shadowRoot) resetGmailImages(el.shadowRoot);
+    }
+  }
+
+  function setGmailImages(enabled) {
+    if (imagesEnabled === enabled) return;
+    imagesEnabled = enabled;
+    invalidateImageCache();
+    // מחיצה חדשה גם במנוע הנסתר, כדי לבדוק מחדש את הבייטים לאחר מצב ללא סינון.
+    if (enabled) partition = crypto.randomUUID();
+    gmailImagesCss.replaceSync(enabled ? SHADOW_CSS.slice(0, textRules) : '');
+    resetGmailImages(document);
+  }
+
   // ---------------------------------------------------------------- דיווח על פספוס (D42)
   // הרקע לא יודע על איזו תמונה לחצו (כתובת התמונה אצלו היא ה-data: שנעצנו), ולכן זוכרים את יעד הקליק הימני.
   let lastCtx = null;
@@ -604,6 +698,7 @@ html[data-shomer-site-pending] {
   }
 
   function reportMiss() {
+    if (!imagesEnabled) return { ok: false };
     const img = lastCtx;
     const meta = img && imgMeta.get(img);
     const st = img && approved.get(img);

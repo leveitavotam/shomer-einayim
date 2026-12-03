@@ -75,8 +75,14 @@ const cert = path.join(tmp, 'compat-cert.pem');
 const key = path.join(tmp, 'compat-key.pem');
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
   '-subj', '/CN=browser-compatibility-test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+let gmailFixtureColor = 'gray';
 const compatServer = https.createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req, res) => {
   const { pathname } = new URL(req.url, 'https://test.example');
+  if (pathname.endsWith('/mutable.png')) {
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+    res.end(readFileSync(path.join(fixtures, gmailFixtureColor + '.png')));
+    return;
+  }
   if (pathname.endsWith('/fixture.png')) {
     res.writeHead(200, { 'content-type': 'image/png' });
     res.end(readFileSync(path.join(fixtures, 'red.png')));
@@ -88,7 +94,9 @@ const compatServer = https.createServer({ cert: readFileSync(cert), key: readFil
       <button id="archive" aria-label="Archive" style="background-image:url(fixture.png)"></button>
       <button id="text-action" aria-label="Visible action">Visible action</button>
       </div><article class="a3s"><div class="G-atb"><button id="mail-body" aria-label="Mail content"></button></div></article>
-      <img id="mail-image" width="160" height="120" src="fixture.png">`);
+      <article id="mail-text"><p>נעצר חשוד באונס</p></article>
+      <img id="mail-image" width="160" height="120" src="fixture.png">
+      <picture><source srcset="mutable.png"><img id="mail-mutable" width="160" height="120" src="mutable.png"></picture>`);
     return;
   }
   res.end('<img id="challenge" width="160" height="120" src="fixture.png">');
@@ -210,6 +218,39 @@ try {
     await gmail.waitForFunction(() => document.querySelector('#mail-image').hasAttribute('data-shomer-ph') &&
       (document.querySelector('#mail-image').getAttribute('title') || '').includes('דמות אדם'));
     console.log('G15: Gmail labels visible, update dynamically; mail image blocked');
+    const gmailOptions = await ctx.newPage();
+    await gmailOptions.goto(`chrome-extension://${new URL(sw.url()).host}/options/options.html`);
+    await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
+    await gmail.locator('#mail-mutable[data-shomer-ok]:not([data-shomer-ph])').waitFor();
+
+    await gmailOptions.locator('#gmail-text').uncheck();
+    await gmail.locator('#mail-text').waitFor();
+    await gmail.locator('#mail-image[data-shomer-ph]').waitFor();
+    await gmailOptions.locator('#gmail-images').uncheck();
+    await gmail.waitForFunction(async () => {
+      const img = document.querySelector('#mail-image');
+      const mutable = document.querySelector('#mail-mutable');
+      if (img.getAttribute('src') !== 'fixture.png' || img.hasAttribute('data-shomer-ph') ||
+          getComputedStyle(img).visibility !== 'visible' ||
+          mutable.previousElementSibling.getAttribute('srcset') !== 'mutable.png') return false;
+      await img.decode().catch(() => {});
+      return img.naturalWidth > 0;
+    });
+    await gmail.locator('#archive[data-shomer-gmail-label]').waitFor({ state: 'detached' });
+    await gmail.reload();
+    await gmail.locator('#mail-text').waitFor();
+    await gmail.waitForFunction(() => document.querySelector('#mail-image').naturalWidth > 0);
+
+    // אותה כתובת שאושרה בעבר מחזירה עכשיו תמונה אחרת.
+    gmailFixtureColor = 'red';
+    await gmailOptions.locator('#gmail-images').check();
+    await gmail.locator('#mail-mutable[data-shomer-ph][title*="דמות אדם"]').waitFor();
+    await gmail.locator('#mail-image[data-shomer-ph][title*="דמות אדם"]').waitFor();
+    await gmail.locator('#mail-text').waitFor();
+    await gmailOptions.locator('#gmail-text').check();
+    await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
+    console.log('G18: independent Gmail switches, persistence, original sources restored, existing images checked again');
+    await gmailOptions.close();
     await gmail.close();
 
     const cases = [

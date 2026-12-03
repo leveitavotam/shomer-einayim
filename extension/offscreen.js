@@ -156,15 +156,15 @@ async function withFetchSlot(fn) {
   }
 }
 
-function fetchBytes(url) {
-  return withFetchSlot(() => fetchBytesNow(url));
+function fetchBytes(url, reload) {
+  return withFetchSlot(() => fetchBytesNow(url, reload));
 }
 
-async function fetchBytesNow(url) {
+async function fetchBytesNow(url, reload) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), POLICY.fetchTimeoutMs);
   try {
-    const resp = await fetch(url, { credentials: 'include', signal: ctrl.signal, redirect: 'follow' });
+    const resp = await fetch(url, { credentials: 'include', signal: ctrl.signal, redirect: 'follow', cache: reload ? 'reload' : 'default' });
     if (!resp.ok) throw new Error('http ' + resp.status);
     const len = Number(resp.headers.get('content-length') || 0);
     if (len > POLICY.maxBytes) throw new Error('too-big');
@@ -275,7 +275,7 @@ function toDataUrl(bytes, mime) {
 
 // mode: 'filter' – בדיקה מלאה; 'block-all' – רק מידות (לתמונה החלופית), תמיד חסום.
 // כל תשובת חסימה כוללת w/h כשהם ידועים, כדי שהתמונה החלופית תהיה באותו גודל.
-async function check(url, mode, displayPx, level) {
+async function check(url, mode, displayPx, level, reload) {
   if (mode !== 'block-all') {
     await ready;
     if (!state.modelReady) return blocked('model-not-ready');
@@ -283,7 +283,7 @@ async function check(url, mode, displayPx, level) {
 
   let bytes;
   try {
-    bytes = await fetchBytes(url);
+    bytes = await fetchBytes(url, reload);
   } catch (e) {
     return blocked('fetch:' + (e && e.name === 'AbortError' ? 'timeout' : (e && e.message) || 'error'));
   }
@@ -335,7 +335,7 @@ async function check(url, mode, displayPx, level) {
     pmax: verdict.pmax, fmax: verdict.fmax, relaxed: !!verdict.relaxed, tilesN: verdict.tilesN });
 }
 
-async function handleVerify(url, mode, displayPx, level) {
+async function handleVerify(url, mode, displayPx, level, partition = '') {
   if (typeof url !== 'string' || !url) return blocked('bad-url');
   mode = mode === 'block-all' ? 'block-all' : 'filter';
   level = normalizeLevel(level);
@@ -344,11 +344,11 @@ async function handleVerify(url, mode, displayPx, level) {
   // תמונה שנבדקה בלי חלוקה (מוצגת קטנה) לא נחשבת בדוקה עבור תצוגה גדולה
   if (bucket === 'L') displayPx = 0;
   // הדרגה במפתח: תמונה שאושרה בדרגה מקלה לא נחשבת מאושרת בדרגה מחמירה
-  const key = mode + '|' + level + '|' + bucket + '|' + url;
+  const key = partition + '|' + mode + '|' + level + '|' + bucket + '|' + url;
   const hit = cacheGet(key);
   if (hit) return hit;
   if (inflight.has(key)) return inflight.get(key);
-  const p = check(url, mode, displayPx, level).then((res) => {
+  const p = check(url, mode, displayPx, level, !!partition).then((res) => {
     state.checked++;
     if (res.ok) state.approved++; else state.blocked++;
     if (res.ok && res.relaxed) state.relaxed++;
@@ -407,7 +407,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'verify') {
     const t0 = performance.now();
-    handleVerify(msg.url, msg.mode, msg.displayPx, msg.level).then(
+    handleVerify(msg.url, msg.mode, msg.displayPx, msg.level, msg.partition).then(
       (res) => (logVerdict(msg, res, performance.now() - t0), sendResponse({
         ok: res.ok,
         reason: res.reason,

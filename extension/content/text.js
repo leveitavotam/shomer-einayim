@@ -14,9 +14,12 @@
   const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'TEMPLATE', 'SVG', 'CODE', 'PRE']);
 
   let compiled = T.compile(T.DEFAULTS);
-  let enabled = true;
-  let debugMode = true;
   const host = location.hostname;
+  const gmail = location.protocol === 'https:' && host === 'mail.google.com';
+  let enabled = !gmail;
+  let gmailText = true;
+  let settings = T.DEFAULTS;
+  let debugMode = true;
 
   // ---------------------------------------------------------------- יומן מקומי (נכתב באצוות)
   let pendingLog = [];
@@ -235,25 +238,34 @@
     document.addEventListener('DOMContentLoaded', () => scan(document.body), { once: true });
   }
 
-  // הגדרות: מתחילים מיד עם ברירת המחדל, ומעדכנים כשההגדרות השמורות נטענות
+  function applySettings() {
+    compiled = T.compile(settings);
+    const wasEnabled = enabled;
+    enabled = settings.enabled !== false && (!gmail || gmailText);
+    decided = new WeakMap();
+    if (gmail && wasEnabled && !enabled) {
+      for (const el of document.querySelectorAll(`[${HIDDEN}]`)) el.removeAttribute(HIDDEN);
+      for (const el of document.querySelectorAll(`[${PH}]`)) el.remove();
+      hideCounts.clear();
+      placeholders = 0;
+      pendingLog = [];
+    }
+    if (enabled) scan(document.documentElement);
+  }
+
   try {
-    chrome.storage.local.get({ textFilter: null, debug: true }).then((v) => {
+    chrome.storage.local.get({ textFilter: null, debug: true, gmailFilters: {} }).then((v) => {
       debugMode = v.debug !== false;
-      if (v.textFilter) {
-        enabled = v.textFilter.enabled !== false;
-        compiled = T.compile(v.textFilter);
-        decided = new WeakMap();
-        if (enabled) scan(document.documentElement);
-      }
+      settings = v.textFilter || T.DEFAULTS;
+      gmailText = v.gmailFilters.text !== false;
+      applySettings();
     }, () => {});
-    chrome.storage.onChanged.addListener((ch) => {
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== 'local') return;
       if (ch.debug) debugMode = ch.debug.newValue !== false;
-      if (ch.textFilter && ch.textFilter.newValue) {
-        enabled = ch.textFilter.newValue.enabled !== false;
-        compiled = T.compile(ch.textFilter.newValue);
-        decided = new WeakMap();
-        if (enabled) scan(document.documentElement);
-      }
+      if (ch.textFilter) settings = ch.textFilter.newValue || T.DEFAULTS;
+      if (gmail && ch.gmailFilters) gmailText = ch.gmailFilters.newValue?.text !== false;
+      if (ch.textFilter || (gmail && ch.gmailFilters)) applySettings();
     });
   } catch (_) { /* ignore */ }
 
