@@ -77,10 +77,7 @@ let gmailSettingsQueue = Promise.resolve();
 function saveGmailFilters(change) {
   const task = gmailSettingsQueue.then(async () => {
     const { gmailFilters } = await chrome.storage.local.get({ gmailFilters: {} });
-    const next = { images: gmailFilters.images !== false, text: gmailFilters.text !== false };
-    for (const key of ['images', 'text']) {
-      if (typeof change?.[key] === 'boolean') next[key] = change[key];
-    }
+    const next = { images: typeof change?.images === 'boolean' ? change.images : gmailFilters.images !== false };
     if (next.images !== (gmailFilters.images !== false)) await applyGmailNetworkRule(next.images);
     try {
       await chrome.storage.local.set({ gmailFilters: next });
@@ -350,18 +347,16 @@ chrome.runtime.onStartup.addListener(() => { syncSiteRules(); });
 // חיפוש שמכיל מילה מובהקת (או "מין" במשמעות מינית) ← דף החסימה, לפני שהתוצאות נטענות.
 // שלוש נקודות בדיקה: לפני הניווט, שינוי כתובת בלי טעינה (גוגל/יוטיוב), והבדיקה של site.js (הדף מוסתר עד התשובה).
 let textCompiled = T.compile(T.DEFAULTS);
-let textEnabled = true;
 function loadTextSettings(v) {
   try {
     textCompiled = T.compile(v || T.DEFAULTS);
-    textEnabled = !v || v.enabled !== false;
-  } catch (_) { textCompiled = T.compile(T.DEFAULTS); textEnabled = true; }
+  } catch (_) { textCompiled = T.compile(T.DEFAULTS); }
 }
 chrome.storage.local.get('textFilter').then((v) => loadTextSettings(v.textFilter), () => {});
 chrome.storage.onChanged.addListener((ch) => { if (ch.textFilter) loadTextSettings(ch.textFilter.newValue); });
 
 function searchBlocked(url) {
-  if (!textEnabled || !url) return null;
+  if (!url) return null;
   const q = T.searchQuery(url);
   if (!q) return null;
   const d = T.decideQuery(q, textCompiled);

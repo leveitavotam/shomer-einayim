@@ -386,13 +386,27 @@ html[data-shomer-site-pending] {
     imageInfo.delete(img);
   }
 
+  function imageInfoAnchor(img) {
+    let anchor = img.parentElement?.tagName === 'PICTURE' ? img.parentElement : img;
+    const bottom = img.getBoundingClientRect().bottom;
+    for (let parent = anchor.parentElement, depth = 0; parent && depth < 5 &&
+        parent !== document.body && parent !== document.documentElement; parent = parent.parentElement, depth++) {
+      if (!/^(hidden|clip)$/.test(getComputedStyle(parent).overflowY)) continue;
+      if (parent.getBoundingClientRect().bottom >= bottom + 32) continue;
+      // לצאת רק מעטיפות של תמונה אחת, לא ממסגרת של גלריה או מעמוד שלם.
+      if (parent.querySelectorAll('img, input[type="image" i]').length !== 1) break;
+      anchor = parent;
+    }
+    return anchor;
+  }
+
   function updateImageInfo(img) {
     const meta = imgMeta.get(img);
     if (!imageInfoEnabled || !meta || approved.get(img)?.kind !== 'img' || !isStillPinned(img)) {
       clearImageInfo(img);
       return;
     }
-    const anchor = img.parentElement?.tagName === 'PICTURE' ? img.parentElement : img;
+    const anchor = imageInfoAnchor(img);
     let label = imageInfo.get(img);
     if (!label) {
       label = document.createElement('span');

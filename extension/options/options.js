@@ -27,7 +27,6 @@ function textToWords(text) {
 }
 
 function fill() {
-  $('enabled').checked = settings.enabled !== false;
   $('site-torah').value = (settings.sites.torah || []).join('\n');
   $('site-haredi').value = (settings.sites.haredi || []).join('\n');
   $('site-general').value = (settings.sites.general || []).join('\n');
@@ -39,7 +38,6 @@ function fill() {
 function readForm() {
   return {
     ...settings,
-    enabled: $('enabled').checked,
     sites: { torah: lines($('site-torah').value), haredi: lines($('site-haredi').value), general: lines($('site-general').value) },
     words: { regular: textToWords($('words-regular').value), strict: textToWords($('words-strict').value) },
     exceptions: lines($('exceptions').value)
@@ -249,14 +247,13 @@ function renderLogCount() {
 
 function fillGmailFilters(filters) {
   $('gmail-images').checked = filters.images !== false;
-  $('gmail-text').checked = filters.text !== false;
 }
 
-async function changeGmailFilter(key, input) {
+async function changeGmailImages(input) {
   const checked = input.checked;
   input.disabled = true;
   try {
-    const result = await chrome.runtime.sendMessage({ type: 'shomer:setGmailFilters', change: { [key]: checked } });
+    const result = await chrome.runtime.sendMessage({ type: 'shomer:setGmailFilters', change: { images: checked } });
     if (!result || result.error) throw new Error(result?.error || 'אין תשובה מהתוסף');
     fillGmailFilters(result);
     flash($('gmail-saved'), 'נשמר ✓');
@@ -272,11 +269,9 @@ async function changeGmailFilter(key, input) {
 (async () => {
   const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [], imageReports: [], gmailFilters: {} });
   fillGmailFilters(v.gmailFilters);
-  for (const key of ['images', 'text']) {
-    const input = $('gmail-' + key);
-    input.disabled = false;
-    input.onchange = () => changeGmailFilter(key, input);
-  }
+  const gmailImages = $('gmail-images');
+  gmailImages.disabled = false;
+  gmailImages.onchange = () => changeGmailImages(gmailImages);
   renderImageReports(v.imageReports);
   chrome.storage.onChanged.addListener((ch) => {
     if (ch.imageReports) renderImageReports(ch.imageReports.newValue || []);

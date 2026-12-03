@@ -300,6 +300,12 @@ try {
     if (!ruleIds.original.includes(13) || !ruleIds.otherAsset.includes(1) || !ruleIds.otherSite.includes(1)) {
       failures++; console.log('✗ Gmail original icon network rule scope', ruleIds);
     }
+    const legacyContext = vm.createContext({});
+    vm.runInContext(readFileSync(path.join(root, 'extension/content/textfilter-lib.js'), 'utf8'), legacyContext);
+    const legacyText = { ...legacyContext.__shomerText.DEFAULTS, enabled: false };
+    await sw.evaluate((textFilter) => chrome.storage.local.set({
+      textFilter, gmailFilters: { images: true, text: false }
+    }), legacyText);
     await gmail.goto(compatOrigin('mail.google.com') + '/mail/u/0/');
     await gmail.locator('#archive[data-shomer-gmail-icon="⇩"]').waitFor();
     await gmail.locator('#gmail-original[data-shomer-gmail-native-icon]').waitFor();
@@ -332,8 +338,9 @@ try {
     await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
     await gmail.locator('#mail-mutable[data-shomer-ok]:not([data-shomer-ph])').waitFor();
 
-    await gmailOptions.locator('#gmail-text').uncheck();
-    await gmail.locator('#mail-text').waitFor();
+    if (await gmailOptions.locator('#gmail-text, #enabled').count()) {
+      failures++; console.log('✗ obsolete text-disabling controls are visible');
+    }
     await gmail.locator('#mail-image[data-shomer-ph]').waitFor();
     await gmail.locator('#mail-video[disablepictureinpicture]').waitFor({ state: 'attached' });
     await gmailOptions.locator('#gmail-images').uncheck();
@@ -350,7 +357,7 @@ try {
     });
     await gmail.locator('#archive[data-shomer-gmail-icon]').waitFor({ state: 'detached' });
     await gmail.reload();
-    await gmail.locator('#mail-text').waitFor();
+    await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
     await gmail.waitForFunction(() => document.querySelector('#mail-image').naturalWidth > 0);
 
     // אותה כתובת שאושרה בעבר מחזירה עכשיו תמונה אחרת.
@@ -359,10 +366,9 @@ try {
     await gmail.locator('#mail-video[disablepictureinpicture]').waitFor({ state: 'attached' });
     await gmail.locator('#mail-mutable[data-shomer-ph][title*="דמות אדם"]').waitFor();
     await gmail.locator('#mail-image[data-shomer-ph][title*="דמות אדם"]').waitFor();
-    await gmail.locator('#mail-text').waitFor();
-    await gmailOptions.locator('#gmail-text').check();
     await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
-    console.log('G18: independent Gmail switches, persistence, original sources restored, existing images checked again');
+    await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
+    console.log('G18: Gmail images toggle independently while legacy text-disable settings are ignored');
     await gmailOptions.close();
     await gmail.close();
 
@@ -433,18 +439,36 @@ try {
     if (await lp.locator('[data-shomer-image-info]').count()) {
       failures++; console.log('✗ labels are visible before opt-in');
     }
-    await ctl.locator('details summary').click();
+    await lp.evaluate(() => {
+      const wrapper = document.createElement('div');
+      wrapper.id = 'clipped-product';
+      wrapper.style.cssText = 'overflow:hidden;width:160px;height:120px';
+      const img = document.createElement('img');
+      img.width = 160;
+      img.height = 120;
+      img.src = '/gray.png?product-card';
+      wrapper.append(img);
+      document.body.prepend(wrapper);
+    });
+    await lp.locator('#clipped-product img[data-shomer-ok]:not([data-shomer-ph])').waitFor();
     const infoToggle = ctl.locator('#show-image-info');
     await infoToggle.check();
     const badge = lp.locator('#midface + [data-shomer-image-info]');
     await badge.filter({ hasText: 'פנים 50% (סף 70%)' }).waitFor();
     await badge.filter({ hasText: 'בדרגה המחמירה הייתה נחסמת' }).waitFor();
+    const clippedBadge = lp.locator('#clipped-product + [data-shomer-image-info]');
+    await clippedBadge.filter({ hasText: 'סף 18%' }).waitFor();
+    const clipping = await lp.evaluate(() =>
+      document.querySelector('#clipped-product + [data-shomer-image-info]').getBoundingClientRect().top >=
+      document.querySelector('#clipped-product').getBoundingClientRect().bottom);
+    if (!clipping) { failures++; console.log('✗ image information overlaps the clipped wrapper'); }
     await lp.locator('#tiny + [data-shomer-image-info]').filter({ hasText: 'תמונה זעירה' }).waitFor();
     if (await lp.locator('#person + [data-shomer-image-info]').count()) {
       failures++; console.log('✗ approval label shown under blocked image');
     }
     await infoToggle.uncheck();
     await badge.waitFor({ state: 'detached' });
+    await clippedBadge.waitFor({ state: 'detached' });
     console.log('D55: opt-in image information appears and disappears on open tabs');
     if (shot) await lp.screenshot({ path: shot.replace(/\.png$/, '-level.png') });
 

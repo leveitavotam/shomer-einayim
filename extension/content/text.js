@@ -15,10 +15,6 @@
 
   let compiled = T.compile(T.DEFAULTS);
   const host = location.hostname;
-  const gmail = location.protocol === 'https:' && host === 'mail.google.com';
-  let enabled = !gmail;
-  let gmailText = true;
-  let settings = T.DEFAULTS;
   let debugMode = true;
 
   // ---------------------------------------------------------------- יומן מקומי (נכתב באצוות)
@@ -192,7 +188,7 @@
     const t0 = performance.now();
     while (queue.length) {
       const root = queue.shift();
-      if (!enabled || !root || !root.isConnected) continue;
+      if (!root || !root.isConnected) continue;
       if (root.nodeType === 3) checkTextNode(root);
       else if (root.nodeType === 1 || root.nodeType === 9 || root.nodeType === 11) {
         const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -214,13 +210,12 @@
     if (queue.length && !qTimer) qTimer = setTimeout(drain, 0);
   }
   function scan(root) {
-    if (!enabled || !root) return;
+    if (!root) return;
     enqueue(root);
     drain();
   }
 
   const observer = new MutationObserver((muts) => {
-    if (!enabled) return;
     for (const m of muts) {
       if (m.type === 'characterData') enqueue(m.target);
       else for (const n of m.addedNodes) enqueue(n);
@@ -238,34 +233,21 @@
     document.addEventListener('DOMContentLoaded', () => scan(document.body), { once: true });
   }
 
-  function applySettings() {
-    compiled = T.compile(settings);
-    const wasEnabled = enabled;
-    enabled = settings.enabled !== false && (!gmail || gmailText);
+  function applySettings(settings) {
+    compiled = T.compile(settings || T.DEFAULTS);
     decided = new WeakMap();
-    if (gmail && wasEnabled && !enabled) {
-      for (const el of document.querySelectorAll(`[${HIDDEN}]`)) el.removeAttribute(HIDDEN);
-      for (const el of document.querySelectorAll(`[${PH}]`)) el.remove();
-      hideCounts.clear();
-      placeholders = 0;
-      pendingLog = [];
-    }
-    if (enabled) scan(document.documentElement);
+    scan(document.documentElement);
   }
 
   try {
-    chrome.storage.local.get({ textFilter: null, debug: true, gmailFilters: {} }).then((v) => {
+    chrome.storage.local.get({ textFilter: null, debug: true }).then((v) => {
       debugMode = v.debug !== false;
-      settings = v.textFilter || T.DEFAULTS;
-      gmailText = v.gmailFilters.text !== false;
-      applySettings();
+      applySettings(v.textFilter);
     }, () => {});
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
       if (ch.debug) debugMode = ch.debug.newValue !== false;
-      if (ch.textFilter) settings = ch.textFilter.newValue || T.DEFAULTS;
-      if (gmail && ch.gmailFilters) gmailText = ch.gmailFilters.newValue?.text !== false;
-      if (ch.textFilter || (gmail && ch.gmailFilters)) applySettings();
+      if (ch.textFilter) applySettings(ch.textFilter.newValue);
     });
   } catch (_) { /* ignore */ }
 

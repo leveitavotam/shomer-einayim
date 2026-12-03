@@ -18,7 +18,6 @@
   const PREFIX = '(?:[ובכלמשה]|וה|וב|ול|ומ|וש|שה|שב|של|מה|כש|וכ|לכ){0,1}';
 
   const DEFAULTS = Object.freeze({
-    enabled: true,
     sites: {
       torah: ['sefaria.org', 'sefaria.org.il', 'he.wikisource.org', 'daf-yomi.com', 'dafyomi.co.il', 'alhatorah.org',
         'hebrewbooks.org', 'mechon-mamre.org', 'otzar.org', 'yeshiva.org.il', 'toratemetfreeware.com'],
@@ -143,7 +142,8 @@
       });
       words[level] = Object.fromEntries(entries);
     }
-    return { ...settings, words };
+    const { enabled: _legacyEnabled, ...personal } = settings;
+    return { ...personal, words };
   }
 
   const MODELING_TERMS = ['דוגמנית', 'דוגמניות', 'דוגמן', 'דוגמנים', 'דוגמנות'];
