@@ -1,0 +1,43 @@
+name: Artwork detector comparison
+on:
+  push:
+    branches: [experiment/gordon-art]
+    paths: ['tools/threshold-study/art_compare.py', '.github/workflows/art-compare.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: threshold-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: leveitavotam/shomer-einayim-reports
+          token: ${{ secrets.REPORTS_TOKEN }}
+          ref: threshold-study-results
+          path: private-output
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU models and run Gordon Art study
+        env:
+          OMP_NUM_THREADS: '4'
+        run: |
+          git -C private-output config user.name 'threshold-replay'
+          git -C private-output config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mkdir -p models
+          python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchvision==0.21.0
+          python -m pip install -q mediapipe==0.10.21 "numpy<2" transformers==4.51.3 requests pillow beautifulsoup4 onnx onnxruntime
+          git -C private-output fetch -q origin b90d5b159e87e643459884d559234a235995b955
+          git -C private-output show b90d5b159e87e643459884d559234a235995b955:bench.json > "$RUNNER_TEMP/art-bench.json"
+          python tools/tinyclip/export.py --model wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M --name tinyclip8m --out models
+          python -c 'from huggingface_hub import snapshot_download; snapshot_download("IDEA-Research/grounding-dino-tiny", revision="a2bb814dd30d776dcf7e30523b00659f4f141c71", allow_patterns=["*.json","*.safetensors","vocab.txt"], local_dir="models/dino")'
+          python tools/threshold-study/art_compare.py "$RUNNER_TEMP/art-bench.json"
