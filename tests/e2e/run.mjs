@@ -93,7 +93,9 @@ const compatServer = https.createServer({ cert: readFileSync(cert), key: readFil
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   if (pathname.startsWith('/mail/')) {
     res.end(`<div class="G-atb" role="toolbar">
-      <button id="archive" aria-label="Archive" style="background-image:url(fixture.png)"></button>
+      <button id="archive" aria-label="Archive" style="width:32px;height:32px;background-image:url(fixture.png)"></button>
+      <button id="gmail-refresh" aria-label="רענון" style="width:32px;height:32px"></button>
+      <button id="gmail-help" aria-label="תמיכה" style="width:32px;height:32px"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg></button>
       <button id="text-action" aria-label="Visible action">Visible action</button>
       </div><article class="a3s"><div class="G-atb"><button id="mail-body" aria-label="Mail content"></button></div></article>
       <video id="mail-video"></video><video id="mail-video-native" disablepictureinpicture></video>
@@ -269,21 +271,27 @@ try {
   {
     const gmail = await ctx.newPage();
     await gmail.goto(compatOrigin('mail.google.com') + '/mail/u/0/');
-    await gmail.locator('#archive[data-shomer-gmail-label="Archive"]').waitFor();
+    await gmail.locator('#archive[data-shomer-gmail-icon="⇩"]').waitFor();
+    await gmail.locator('#gmail-help svg[data-shomer-ok]').waitFor();
+    await gmail.locator('#gmail-help:not([data-shomer-gmail-icon])').waitFor();
     const labels = await gmail.evaluate(() => ({
       archive: getComputedStyle(document.querySelector('#archive'), '::after').content,
+      refresh: document.querySelector('#gmail-refresh').getAttribute('data-shomer-gmail-icon'),
+      width: document.querySelector('#archive').getBoundingClientRect().width,
+      help: document.querySelector('#gmail-help').hasAttribute('data-shomer-gmail-icon'),
       background: getComputedStyle(document.querySelector('#archive')).backgroundImage,
-      text: document.querySelector('#text-action').hasAttribute('data-shomer-gmail-label'),
-      body: document.querySelector('#mail-body').hasAttribute('data-shomer-gmail-label')
+      text: document.querySelector('#text-action').hasAttribute('data-shomer-gmail-icon'),
+      body: document.querySelector('#mail-body').hasAttribute('data-shomer-gmail-icon')
     }));
-    if (labels.archive !== '"Archive"' || labels.background !== 'none' || labels.text || labels.body) {
+    if (labels.archive !== '"⇩"' || labels.refresh !== '↻' || labels.width !== 32 || labels.help ||
+        labels.background !== 'none' || labels.text || labels.body) {
       failures++; console.log('✗ Gmail toolbar scope', labels);
     }
     await gmail.locator('#archive').evaluate((el) => el.setAttribute('aria-label', 'Move'));
-    await gmail.locator('#archive[data-shomer-gmail-label="Move"]').waitFor();
+    await gmail.locator('#archive[data-shomer-gmail-icon="↪"]').waitFor();
     await gmail.waitForFunction(() => document.querySelector('#mail-image').hasAttribute('data-shomer-ph') &&
       (document.querySelector('#mail-image').getAttribute('title') || '').includes('דמות אדם'));
-    console.log('G15: Gmail labels visible, update dynamically; mail image blocked');
+    console.log('G15: Gmail fills missing icons without widening buttons or duplicating visible icons; mail image blocked');
     const gmailOptions = await ctx.newPage();
     await gmailOptions.goto(`chrome-extension://${new URL(sw.url()).host}/options/options.html`);
     await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
@@ -305,7 +313,7 @@ try {
       await img.decode().catch(() => {});
       return img.naturalWidth > 0;
     });
-    await gmail.locator('#archive[data-shomer-gmail-label]').waitFor({ state: 'detached' });
+    await gmail.locator('#archive[data-shomer-gmail-icon]').waitFor({ state: 'detached' });
     await gmail.reload();
     await gmail.locator('#mail-text').waitFor();
     await gmail.waitForFunction(() => document.querySelector('#mail-image').naturalWidth > 0);

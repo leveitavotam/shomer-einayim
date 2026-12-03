@@ -1,13 +1,26 @@
-/* טקסט משליטה קיימת; תמונות המקור ממשיכות להיות מסוננות. */
-[data-shomer-gmail-label] {
-  width: auto !important;
-  min-width: max-content !important;
-  padding-inline: 6px !important;
+/* חלופה בתוך השטח הקיים של הכפתור. הפקד, הפוקוס וה-tooltip המקוריים נשמרים. */
+[data-shomer-gmail-static] {
+  position: relative !important;
 }
 
-[data-shomer-gmail-label]::after {
-  content: attr(data-shomer-gmail-label);
-  font: 500 12px/1.4 Arial, sans-serif;
-  white-space: nowrap;
+[data-shomer-gmail-icon]::after {
+  content: attr(data-shomer-gmail-icon);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
   color: inherit;
+  font: 500 18px/1 Arial, sans-serif;
+}
+
+[data-shomer-gmail-fallback-text]::after {
+  display: block;
+  inset-block: 50% auto;
+  transform: translateY(-50%);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
 }
