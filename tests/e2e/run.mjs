@@ -197,6 +197,63 @@ try {
     else console.log('✓ normal level: mid face shown with orange frame + title; person (0.9) and low person (0.2) still blocked');
     if (shot) await lp.screenshot({ path: shot.replace(/\.png$/, '-level.png') });
 
+    // G14: עמוד דינמי יוצר מחדש רכיב שנעלם בגלילה, עם אותו מקור וגודל.
+    const diagnostics = (type) => send({ target: 'offscreen', type });
+    const replay = async (file, width = 160, reuse = false) => lp.evaluate(async ({ file, width, reuse }) => {
+      const previous = document.getElementById('scroll-image');
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      if (!reuse) previous?.remove();
+      await new Promise(requestAnimationFrame);
+      window.scrollTo(0, 0);
+      const img = reuse ? previous : document.createElement('img');
+      img.id = 'scroll-image';
+      img.width = width;
+      img.height = width;
+      const started = performance.now();
+      img.src = file;
+      if (!reuse) document.body.prepend(img);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Image did not settle')); }, 5000);
+        const observer = new MutationObserver(() => {
+          const src = img.getAttribute('src') || '';
+          if (!img.hasAttribute('data-shomer-ok') || !src.startsWith('data:image/')) return;
+          if (src.startsWith('data:image/svg') && decodeURIComponent(src).includes('ממתינה')) return;
+          clearTimeout(timer);
+          observer.disconnect();
+          resolve({ shown: !img.hasAttribute('data-shomer-ph'), ms: Math.round(performance.now() - started), src });
+        });
+        observer.observe(img, { attributes: true });
+      });
+    }, { file, width, reuse });
+
+    const scrollUrl = '/gray.png?scroll-replay';
+    const first = await replay(scrollUrl);
+    const before = await diagnostics('status');
+    const repeats = [];
+    for (let i = 0; i < 5; i++) repeats.push(await replay(scrollUrl));
+    repeats.push(await replay(scrollUrl, 160, true));
+    const after = await diagnostics('status');
+    const checks = after.checked - before.checked;
+    const messages = (await diagnostics('log')).filter((entry) => entry.url.endsWith(scrollUrl)).length;
+    console.log(`G14: ${messages - 1} repeat verifier requests, ${checks} new engine checks, settle times ${repeats.map((r) => r.ms).join(', ')} ms`);
+    if (!first.shown || repeats.some((r) => !r.shown || r.src !== first.src) || messages !== 1 || checks !== 0) {
+      failures++;
+      console.log('✗ scroll recreation/source reset reuses only the previously checked bytes');
+    }
+    await replay(scrollUrl, 48);
+    const resizedRequests = (await diagnostics('log')).filter((entry) => entry.url.endsWith(scrollUrl)).length;
+    if (resizedRequests !== messages + 1) {
+      failures++;
+      console.log('✗ a different display size must be verified');
+    }
+    const normalReplay = await replay('/magenta.png');
+    if (!normalReplay.shown) { failures++; console.log('✗ normal approval before level change'); }
+    await send({ type: 'shomer:setLevel', level: 'strict' });
+    const strictReplay = await replay('/magenta.png');
+    if (strictReplay.shown) { failures++; console.log('✗ stale approval after level change'); }
+    await send({ type: 'shomer:setLevel', level: 'normal', confirmed: true });
+    await replay('/magenta.png');
+
     // דיווח: קליק ימני על התמונה ← (כמו לחיצה בתפריט) הודעה ללשונית
     await lp.click('#midface', { button: 'right' });
     const sent = await sw.evaluate(async (u) => {
@@ -212,6 +269,8 @@ try {
         rep0.level !== 'normal' || !rep0.relaxed || rep0.fmax !== 0.5 || (st.imageBlock.hashes || []).length !== 1) {
       failures++; console.log('✗ miss report', JSON.stringify({ sent, afterRep, st }));
     } else console.log('✓ miss report: hidden immediately, saved with scores, blocklisted');
+    const blockedReplay = await replay('/magenta.png');
+    if (blockedReplay.shown) { failures++; console.log('✗ stale approval after miss report'); }
     // אותה תמונה מכתובת אחרת (אותם בייטים) ← נחסמת לפי הטביעה; ובטעינה מחדש – לפי הכתובת
     await lp.evaluate(() => { document.getElementById('ok').src = '/magenta.png?copy=1'; });
     await lp.reload();
