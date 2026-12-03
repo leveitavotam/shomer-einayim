@@ -32,6 +32,10 @@ if (!chromePath) {
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'shomer-e2e-'));
 const ext = path.join(tmp, 'ext');
 cpSync(path.join(root, 'extension'), ext, { recursive: true });
+const testManifestPath = path.join(ext, 'manifest.json');
+const testManifest = JSON.parse(readFileSync(testManifestPath, 'utf8'));
+testManifest.permissions.push('declarativeNetRequestFeedback');
+writeFileSync(testManifestPath, JSON.stringify(testManifest));
 rmSync(path.join(ext, 'vendor'), { recursive: true, force: true });
 mkdirSync(path.join(ext, 'vendor', 'mediapipe', 'wasm'), { recursive: true });
 cpSync(path.join(here, 'fake-vision_bundle.mjs'), path.join(ext, 'vendor', 'mediapipe', 'vision_bundle.mjs'));
@@ -79,15 +83,8 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days
   '-subj', '/CN=browser-compatibility-test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
 let gmailFixtureColor = 'gray';
 const gmailAsset = 'https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/refresh_baseline_nv700_20dp.png';
-let gmailAssetRequests = 0;
 const compatServer = https.createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req, res) => {
   const { pathname } = new URL(req.url, 'https://test.example');
-  if (req.headers.host?.split(':')[0] === 'ssl.gstatic.com' && pathname === new URL(gmailAsset).pathname) {
-    gmailAssetRequests++;
-    res.writeHead(200, { 'content-type': 'image/png' });
-    res.end(readFileSync(path.join(fixtures, 'gray.png')));
-    return;
-  }
   if (pathname.endsWith('/images/cleardot.gif')) {
     res.writeHead(200, { 'content-type': 'image/gif' });
     res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
@@ -136,7 +133,7 @@ const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
     '--no-sandbox',
     '--no-first-run',
     '--ignore-certificate-errors',
-    `--host-resolver-rules=MAP ssl.gstatic.com 127.0.0.1:${compatServer.address().port}, MAP adult-test.example 127.0.0.1, MAP normal-test.example 127.0.0.1, MAP normal2-test.example 127.0.0.1, MAP xxx-test.example 127.0.0.1, MAP personal-block.example 127.0.0.1, MAP www.google.com 127.0.0.1, MAP newassets.hcaptcha.com 127.0.0.1, MAP challenges.cloudflare.com 127.0.0.1, MAP mail.google.com 127.0.0.1`
+    '--host-resolver-rules=MAP adult-test.example 127.0.0.1, MAP normal-test.example 127.0.0.1, MAP normal2-test.example 127.0.0.1, MAP xxx-test.example 127.0.0.1, MAP personal-block.example 127.0.0.1, MAP www.google.com 127.0.0.1, MAP newassets.hcaptcha.com 127.0.0.1, MAP challenges.cloudflare.com 127.0.0.1, MAP mail.google.com 127.0.0.1'
   ],
   viewport: { width: 1300, height: 1000 }
 });
@@ -286,11 +283,24 @@ try {
   // G15/G16: הסינון פעיל ב-Gmail ובדף המארח, והאתגר נשאר מוצג בתוך מסגרת הספק.
   {
     const gmail = await ctx.newPage();
-    const assetResponse = gmail.waitForResponse((response) => response.url() === gmailAsset && response.ok(), { timeout: 10000 });
+    await gmail.route(gmailAsset, (route) => route.fulfill({ path: path.join(fixtures, 'gray.png'), contentType: 'image/png' }));
+    const ruleIds = await sw.evaluate(async (url) => {
+      const getRules = async (image, initiator) => {
+        const result = await chrome.declarativeNetRequest.testMatchOutcome({ url: image, initiator, type: 'image' });
+        return result.matchedRules.map((rule) => rule.ruleId);
+      };
+      return {
+        original: await getRules(url, 'https://mail.google.com'),
+        otherAsset: await getRules(url + '?changed', 'https://mail.google.com'),
+        otherSite: await getRules(url, 'https://example.com')
+      };
+    }, gmailAsset);
+    if (!ruleIds.original.includes(6) || !ruleIds.otherAsset.includes(1) || !ruleIds.otherSite.includes(1)) {
+      failures++; console.log('✗ Gmail original icon network rule scope', ruleIds);
+    }
     await gmail.goto(compatOrigin('mail.google.com') + '/mail/u/0/');
     await gmail.locator('#archive[data-shomer-gmail-icon="⇩"]').waitFor();
     await gmail.locator('#gmail-original[data-shomer-gmail-native-icon]').waitFor();
-    await assetResponse;
     await gmail.waitForFunction(() => document.querySelector('#gmail-spacer').naturalWidth === 1);
     await gmail.locator('#gmail-help svg[data-shomer-ok]').waitFor();
     await gmail.locator('#gmail-help:not([data-shomer-gmail-icon])').waitFor();
@@ -306,7 +316,7 @@ try {
       body: document.querySelector('#mail-body').hasAttribute('data-shomer-gmail-icon')
     }));
     if (labels.archive !== '"⇩"' || labels.refresh !== null || labels.width !== 32 || labels.help ||
-        labels.original !== `url("${gmailAsset}")` || labels.bodyBackground !== 'none' || !gmailAssetRequests ||
+        labels.original !== `url("${gmailAsset}")` || labels.bodyBackground !== 'none' ||
         labels.background !== 'none' || labels.text || labels.body) {
       failures++; console.log('✗ Gmail toolbar scope', labels);
     }
@@ -314,7 +324,7 @@ try {
     await gmail.locator('#archive[data-shomer-gmail-icon="↪"]').waitFor();
     await gmail.waitForFunction(() => document.querySelector('#mail-image').hasAttribute('data-shomer-ph') &&
       (document.querySelector('#mail-image').getAttribute('title') || '').includes('דמות אדם'));
-    console.log('G15: original Gmail asset loaded only in the toolbar; mail backgrounds blocked and missing icons have compact fallbacks');
+    console.log('G15: original Gmail asset restored only in the toolbar; mail backgrounds blocked and missing icons have compact fallbacks');
     const gmailOptions = await ctx.newPage();
     await gmailOptions.goto(`chrome-extension://${new URL(sw.url()).host}/options/options.html`);
     await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
