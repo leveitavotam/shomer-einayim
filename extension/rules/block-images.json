@@ -63,5 +63,29 @@
       "regexFilter": "^https://challenges[.]cloudflare[.]com(:[0-9]+)?/cdn-cgi/challenge-platform/",
       "isUrlFilterCaseSensitive": true
     }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "responseHeaders": [
+        {
+          "header": "permissions-policy",
+          "operation": "append",
+          "value": "picture-in-picture=()"
+        }
+      ]
+    },
+    "condition": {
+      "urlFilter": "|http",
+      "resourceTypes": [
+        "main_frame",
+        "sub_frame"
+      ],
+      "excludedRequestDomains": [
+        "mail.google.com"
+      ]
+    }
   }
 ]

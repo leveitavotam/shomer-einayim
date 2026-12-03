@@ -520,10 +520,36 @@ html[data-shomer-site-pending] {
     }
   });
 
+  // CSS מסתיר וידאו בדף בלבד. חלון הצף של הדפדפן דורש הגנה נפרדת.
+  const pipDisabledByUs = new WeakSet();
+
+  function closeVideoPictureInPicture(video) {
+    if (!imagesEnabled || !gmailReady || video.localName !== 'video') return;
+    try {
+      if (document.pictureInPictureElement || video.getRootNode().pictureInPictureElement) {
+        document.exitPictureInPicture().catch(() => {});
+      }
+    } catch (_) { /* ייתכן שהחלון כבר נסגר */ }
+  }
+
+  function guardVideo(video) {
+    if (!imagesEnabled || !gmailReady) return;
+    if (!video.disablePictureInPicture) {
+      pipDisabledByUs.add(video);
+      video.disablePictureInPicture = true;
+    }
+    closeVideoPictureInPicture(video);
+  }
+
+  function onPictureInPicture(event) {
+    closeVideoPictureInPicture(event.target);
+  }
+
   // ---------------------------------------------------------------- סריקה
 
   function handleElement(el) {
     const tag = el.localName;
+    if (tag === 'video') { guardVideo(el); return; }
     if (tag === 'img') { processImg(el); return; }
     if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'image') { processImg(el); return; }
     if (tag === 'svg' && el.namespaceURI === 'http://www.w3.org/2000/svg') {
@@ -537,7 +563,7 @@ html[data-shomer-site-pending] {
       if (root.shadowRoot) attachRoot(root.shadowRoot);
     }
     if (!root.querySelectorAll) return;
-    for (const el of root.querySelectorAll('img, input[type="image" i], svg')) handleElement(el);
+    for (const el of root.querySelectorAll('img, input[type="image" i], svg, video')) handleElement(el);
     // shadow roots פתוחים שנוצרו לפני שהסקריפט רץ (למשל declarative shadow DOM)
     for (const el of root.querySelectorAll('*')) if (el.shadowRoot) attachRoot(el.shadowRoot);
   }
@@ -566,7 +592,9 @@ html[data-shomer-site-pending] {
           continue;
         }
         const tag = t.localName;
-        if (tag === 'img' || tag === 'input') {
+        if (tag === 'video' && m.attributeName === 'disablepictureinpicture') {
+          guardVideo(t);
+        } else if (tag === 'img' || tag === 'input') {
           if (!isStillPinned(t)) processImg(t);
         } else if (tag === 'source' && t.parentElement && t.parentElement.tagName === 'PICTURE') {
           const img = t.parentElement.querySelector(':scope > img');
@@ -614,6 +642,7 @@ html[data-shomer-site-pending] {
     root.addEventListener('error', onLoadOrError, true);
     root.addEventListener('load', onLoadOrError, true);
     root.addEventListener('contextmenu', onContextMenu, true);
+    root.addEventListener('enterpictureinpicture', onPictureInPicture, true);
     scan(root);
   }
 
@@ -667,6 +696,10 @@ html[data-shomer-site-pending] {
 
   function resetGmailImages(root) {
     for (const el of root.querySelectorAll('*')) {
+      if (el.localName === 'video') {
+        if (imagesEnabled) guardVideo(el);
+        else if (pipDisabledByUs.delete(el)) el.disablePictureInPicture = false;
+      }
       if (el.localName === 'img' || el.localName === 'input' || el.localName === 'svg') {
         if (!imagesEnabled) restoreImage(el);
         revoke(el);
@@ -741,6 +774,7 @@ html[data-shomer-site-pending] {
   document.addEventListener('error', onLoadOrError, true);
   document.addEventListener('load', onLoadOrError, true);
   document.addEventListener('contextmenu', onContextMenu, true);
+  document.addEventListener('enterpictureinpicture', onPictureInPicture, true);
   observer.observe(document, OBSERVE_OPTS);
   scan(document);
   document.addEventListener('DOMContentLoaded', () => scan(document), { once: true });

@@ -64,7 +64,9 @@ const server = http.createServer((req, res) => {
     : p === '/news.html' ? path.join(here, 'news.html')
     : path.join(fixtures, path.basename(p));
   if (!existsSync(file)) { res.writeHead(404); res.end('nope'); return; }
-  res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
+  const headers = { 'content-type': types[path.extname(file)] || 'application/octet-stream' };
+  if (p === '/') headers['permissions-policy'] = 'camera=()';
+  res.writeHead(200, headers);
   res.end(readFileSync(file));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -94,6 +96,7 @@ const compatServer = https.createServer({ cert: readFileSync(cert), key: readFil
       <button id="archive" aria-label="Archive" style="background-image:url(fixture.png)"></button>
       <button id="text-action" aria-label="Visible action">Visible action</button>
       </div><article class="a3s"><div class="G-atb"><button id="mail-body" aria-label="Mail content"></button></div></article>
+      <video id="mail-video"></video><video id="mail-video-native" disablepictureinpicture></video>
       <article id="mail-text"><p>נעצר חשוד באונס</p></article>
       <img id="mail-image" width="160" height="120" src="fixture.png">
       <picture><source srcset="mutable.png"><img id="mail-mutable" width="160" height="120" src="mutable.png"></picture>`);
@@ -199,6 +202,28 @@ try {
 
   if (shot) await page.screenshot({ path: shot, fullPage: false });
 
+  // D50: מדיניות הדפדפן, נגן שנוסף אחרי הטעינה והגנה בתוך Shadow DOM.
+  const pip = await page.evaluate(async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    const video = document.createElement('video');
+    root.append(video);
+    await new Promise(requestAnimationFrame);
+    const marked = video.disablePictureInPicture;
+    video.removeAttribute('disablepictureinpicture');
+    await new Promise(requestAnimationFrame);
+    const reapplied = video.disablePictureInPicture;
+    let rejection = '';
+    try { await video.requestPictureInPicture(); } catch (error) { rejection = error.name; }
+    const cameraAllowed = (document.permissionsPolicy || document.featurePolicy).allowsFeature('camera');
+    host.remove();
+    return { enabled: document.pictureInPictureEnabled, cameraAllowed, marked, reapplied, rejection };
+  });
+  if (pip.enabled || pip.cameraAllowed || !pip.marked || !pip.reapplied || pip.rejection !== 'SecurityError') {
+    failures++; console.log('✗ video PiP policy or video protection', pip);
+  } else console.log('D50: browser PiP denied, existing response policy preserved, dynamic shadow video protected');
+
   // G15/G16: הסינון פעיל ב-Gmail ובדף המארח, והאתגר נשאר מוצג בתוך מסגרת הספק.
   {
     const gmail = await ctx.newPage();
@@ -226,7 +251,10 @@ try {
     await gmailOptions.locator('#gmail-text').uncheck();
     await gmail.locator('#mail-text').waitFor();
     await gmail.locator('#mail-image[data-shomer-ph]').waitFor();
+    await gmail.locator('#mail-video[disablepictureinpicture]').waitFor({ state: 'attached' });
     await gmailOptions.locator('#gmail-images').uncheck();
+    await gmail.locator('#mail-video:not([disablepictureinpicture])').waitFor({ state: 'attached' });
+    await gmail.locator('#mail-video-native[disablepictureinpicture]').waitFor({ state: 'attached' });
     await gmail.waitForFunction(async () => {
       const img = document.querySelector('#mail-image');
       const mutable = document.querySelector('#mail-mutable');
@@ -244,6 +272,7 @@ try {
     // אותה כתובת שאושרה בעבר מחזירה עכשיו תמונה אחרת.
     gmailFixtureColor = 'red';
     await gmailOptions.locator('#gmail-images').check();
+    await gmail.locator('#mail-video[disablepictureinpicture]').waitFor({ state: 'attached' });
     await gmail.locator('#mail-mutable[data-shomer-ph][title*="דמות אדם"]').waitFor();
     await gmail.locator('#mail-image[data-shomer-ph][title*="דמות אדם"]').waitFor();
     await gmail.locator('#mail-text').waitFor();
