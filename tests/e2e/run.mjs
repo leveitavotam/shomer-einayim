@@ -229,13 +229,15 @@ try {
       if (i === cases.length - 1) {
         await frame.locator('#challenge[data-shomer-ph][title*="דמות אדם"]').waitFor();
       } else {
-        await frame.locator('#challenge').waitFor();
+        await frame.locator('#challenge').waitFor({ state: 'attached' });
         const shown = await frame.locator('#challenge').evaluate(async (img) => {
           await img.decode().catch(() => {});
-          return img.naturalWidth > 0 && getComputedStyle(img).visibility === 'visible' &&
-            getComputedStyle(img).opacity === '1' && img.getAttribute('src') === 'fixture.png';
+          return { width: img.naturalWidth, visibility: getComputedStyle(img).visibility,
+            opacity: getComputedStyle(img).opacity, src: img.getAttribute('src'), url: location.href };
         });
-        if (!shown) { failures++; console.log('✗ CAPTCHA frame', host); }
+        if (!shown.width || shown.visibility !== 'visible' || shown.opacity !== '1' || shown.src !== 'fixture.png') {
+          failures++; console.log('✗ CAPTCHA frame', host, shown);
+        }
       }
       await page.locator('#challenge-' + i).evaluate((el) => el.remove());
     }

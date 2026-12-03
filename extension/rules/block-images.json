@@ -26,7 +26,7 @@
         "google.com",
         "recaptcha.net"
       ],
-      "regexFilter": "^https://(www\\\\.(google\\\\.com|recaptcha\\\\.net|gstatic\\\\.com))(:[0-9]+)?/recaptcha/",
+      "regexFilter": "^https://www[.](google[.]com|recaptcha[.]net|gstatic[.]com)(:[0-9]+)?/recaptcha/",
       "isUrlFilterCaseSensitive": true
     }
   },
@@ -43,7 +43,7 @@
       "initiatorDomains": [
         "hcaptcha.com"
       ],
-      "regexFilter": "^https://(([a-z0-9-]+\\.)?hcaptcha\\.com(:[0-9]+)?/captcha/|imgs[0-9]*\\.hcaptcha\\.com(:[0-9]+)?/)",
+      "regexFilter": "^https://(([a-z0-9-]+[.])?hcaptcha[.]com(:[0-9]+)?/captcha/|imgs[0-9]*[.]hcaptcha[.]com(:[0-9]+)?/)",
       "isUrlFilterCaseSensitive": true
     }
   },
@@ -60,7 +60,7 @@
       "initiatorDomains": [
         "challenges.cloudflare.com"
       ],
-      "regexFilter": "^https://challenges\\\\.cloudflare\\\\.com/cdn-cgi/challenge-platform/",
+      "regexFilter": "^https://challenges[.]cloudflare[.]com(:[0-9]+)?/cdn-cgi/challenge-platform/",
       "isUrlFilterCaseSensitive": true
     }
   }
