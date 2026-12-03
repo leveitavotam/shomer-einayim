@@ -209,6 +209,7 @@ try {
       img.id = 'scroll-image';
       img.width = width;
       img.height = width;
+      img.style.width = img.style.height = `${width}px`;
       const started = performance.now();
       img.src = file;
       if (!reuse) document.body.prepend(img);
@@ -241,10 +242,10 @@ try {
       console.log('✗ scroll recreation/source reset reuses only the previously checked bytes');
     }
     await replay(scrollUrl, 48);
-    const resizedRequests = (await diagnostics('log')).filter((entry) => entry.url.endsWith(scrollUrl)).length;
-    if (resizedRequests !== messages + 1) {
+    const resizedRequests = (await diagnostics('log')).filter((entry) => entry.url.endsWith(scrollUrl));
+    if (!resizedRequests.slice(messages).some((entry) => entry.displayPx === 48)) {
       failures++;
-      console.log('✗ a different display size must be verified');
+      console.log('✗ a different display size must be verified', resizedRequests.map((entry) => entry.displayPx));
     }
     const normalReplay = await replay('/magenta.png');
     if (!normalReplay.shown) { failures++; console.log('✗ normal approval before level change'); }
