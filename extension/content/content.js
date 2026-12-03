@@ -62,6 +62,51 @@ html[data-shomer-site-pending] {
   const reprocessCount = new WeakMap();
   const knownRoots = new WeakSet();
 
+  // מטמון מוגבל למסגרת הנוכחית. אישור כולל את הבייטים שנבדקו בפועל.
+  const IMAGE_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+  const IMAGE_CACHE_MAX_ENTRIES = 256;
+  const imageCache = new Map();
+  let imageCacheBytes = 0;
+  let imagePolicyRevision = 0;
+  let pendingReport = null;
+  const CACHEABLE_BLOCKS = new Set(['person', 'face', 'animated', 'unknown-format']);
+
+  function invalidateImageCache() {
+    imagePolicyRevision++;
+    imageCache.clear();
+    imageCacheBytes = 0;
+  }
+
+  function cacheKey(url, displayPx) {
+    // אותו מקור ואותו גודל תצוגה. מקורות מקומיים ודינמיים נבדקים במסלול הרגיל.
+    return /^https?:\/\//.test(url) ? `${displayPx}|${url}` : null;
+  }
+
+  function cachedImage(key) {
+    if (!key || pendingReport) return null;
+    const entry = imageCache.get(key);
+    if (!entry) return null;
+    imageCache.delete(key);
+    imageCache.set(key, entry);
+    return entry.res;
+  }
+
+  function rememberImage(key, res) {
+    if (!key || pendingReport || !res) return;
+    if (res.ok !== true && !CACHEABLE_BLOCKS.has(res.reason)) return;
+    const size = 2 * (key.length + (res.dataUrl?.length || 0));
+    if (size > IMAGE_CACHE_MAX_BYTES) return;
+    imageCacheBytes -= imageCache.get(key)?.size || 0;
+    imageCache.delete(key);
+    imageCache.set(key, { res, size });
+    imageCacheBytes += size;
+    while (imageCacheBytes > IMAGE_CACHE_MAX_BYTES || imageCache.size > IMAGE_CACHE_MAX_ENTRIES) {
+      const [oldKey, entry] = imageCache.entries().next().value;
+      imageCache.delete(oldKey);
+      imageCacheBytes -= entry.size;
+    }
+  }
+
   // ---------------------------------------------------------------- אישור / ביטול
 
   function approve(el, pinned, kind) {
@@ -200,7 +245,9 @@ html[data-shomer-site-pending] {
       debugMode = v.debug !== false;
       setMark(v.markApproved !== false);
     }, () => {});
-    chrome.storage.onChanged.addListener((ch) => {
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== 'local') return;
+      if (ch.imageLevel || ch.mode || ch.imageBlock) invalidateImageCache();
       if (ch.debug) debugMode = ch.debug.newValue !== false;
       if (ch.markApproved) setMark(ch.markApproved.newValue !== false);
     });
@@ -226,6 +273,14 @@ html[data-shomer-site-pending] {
       requestTokens.delete(img);              // תוצאה של בדיקה ישנה (למקור קודם) תתעלם
       checking.delete(img);
       if (!url) return;                       // אין מקור – אין מה להציג
+      if ((reprocessCount.get(img) || 0) >= MAX_REPROCESS) return;
+      const displayPx = imageDisplayPx(img);
+      const hit = cachedImage(cacheKey(url, displayPx));
+      if (hit) {
+        bump(img);
+        applyImageResult(img, url, displayPx, hit);
+        return;
+      }
       pendingUrl.set(img, url);
       const [w, h] = attrSize(img);
       pin(img, globalThis.__shomerPlaceholder(w, h, { kind: 'pending' }), 'pending');
@@ -281,6 +336,11 @@ html[data-shomer-site-pending] {
       r === 'error' || r === 'no-response' || r.startsWith('fetch:Failed to fetch');
   }
 
+  function imageDisplayPx(img) {
+    const rect = img.getBoundingClientRect();
+    return Math.round(Math.max(rect.width, rect.height) * (globalThis.devicePixelRatio || 1));
+  }
+
   async function checkImg(img) {
     let url;
     const st = approved.get(img);
@@ -295,18 +355,43 @@ html[data-shomer-site-pending] {
     if (!bump(img)) return;           // יותר מדי שינויים – נשאר מוסתר
     const token = {};
     requestTokens.set(img, token);
-    const rect = img.getBoundingClientRect();
-    const displayPx = Math.round(Math.max(rect.width, rect.height) * (globalThis.devicePixelRatio || 1));
+    const displayPx = imageDisplayPx(img);
+    const key = cacheKey(url, displayPx);
+    const hit = cachedImage(key);
+    if (hit) {
+      applyImageResult(img, url, displayPx, hit);
+      return;
+    }
+    const revision = imagePolicyRevision;
     checking.add(img);
     let res;
     try {
-      res = await verify(url, displayPx);
+      if (pendingReport) await pendingReport;
+      if (requestTokens.get(img) === token && revision === imagePolicyRevision) {
+        res = await verify(url, displayPx);
+      }
     } finally {
       if (requestTokens.get(img) === token) checking.delete(img);
     }
     if (requestTokens.get(img) !== token) return;   // בינתיים התמונה השתנתה
+    if (revision !== imagePolicyRevision) {
+      reprocessCount.set(img, Math.max(0, (reprocessCount.get(img) || 0) - 1));
+      checkImg(img);
+      return;
+    }
+    if (isTransient(res) && (retries.get(img) || 0) < MAX_RETRIES) {
+      const n = (retries.get(img) || 0) + 1;
+      retries.set(img, n);
+      reprocessCount.set(img, Math.max(0, (reprocessCount.get(img) || 0) - 1));
+      setTimeout(() => { if (requestTokens.get(img) === token) checkImg(img); }, 2500 * n);
+      return;
+    }
+    rememberImage(key, res);
+    applyImageResult(img, url, displayPx, res);
+  }
+
+  function applyImageResult(img, url, displayPx, res) {
     if (res && res.ok === true && typeof res.dataUrl === 'string') {
-      // נעיצה: מציגים בדיוק את הבייטים שנבדקו
       pin(img, res.dataUrl, 'img');
       imgMeta.set(img, { url, displayPx, res: { ...res, dataUrl: undefined } });
       if (res.relaxed) img.setAttribute('data-shomer-relaxed', '');
@@ -314,12 +399,6 @@ html[data-shomer-site-pending] {
         img.setAttribute('title', 'שומר עיניים: ' + approvedText(res));
         img.setAttribute('data-shomer-title', '');
       }
-    } else if (isTransient(res) && (retries.get(img) || 0) < MAX_RETRIES) {
-      // תקלה זמנית (עומס, מנוע שעוד עולה): נשארת "ממתינה" ומנסים שוב בעוד כמה שניות
-      const n = (retries.get(img) || 0) + 1;
-      retries.set(img, n);
-      reprocessCount.set(img, Math.max(0, (reprocessCount.get(img) || 0) - 1));
-      setTimeout(() => { if (requestTokens.get(img) === token) checkImg(img); }, 2500 * n);
     } else {
       // נחסמה (או שהבדיקה נכשלה): תמונה חלופית שלנו, באותו גודל טבעי של המקור
       let w = res && Number(res.w), h = res && Number(res.h);
@@ -538,10 +617,14 @@ html[data-shomer-site-pending] {
       img.setAttribute('data-shomer-title', '');
     }
     const r = meta.res;
-    chrome.runtime.sendMessage({ type: 'shomer:missReport', report: {
+    invalidateImageCache();
+    const sending = chrome.runtime.sendMessage({ type: 'shomer:missReport', report: {
       url: meta.url, hash: r.hash, w: r.w, h: r.h, displayPx: meta.displayPx, reason: r.reason,
       pmax: r.pmax, fmax: r.fmax, level: r.level, relaxed: r.relaxed, tilesN: r.tilesN
     } }).catch(() => {});
+    const reports = Promise.all([pendingReport, sending]);
+    pendingReport = reports;
+    reports.then(() => { if (pendingReport === reports) pendingReport = null; });
     return { ok: true };
   }
 
