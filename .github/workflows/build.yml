@@ -63,9 +63,12 @@ jobs:
         id: ver
         run: echo "tag=v$(node -p "require('./extension/manifest.json').version")" >> "$GITHUB_OUTPUT"
 
-      # Release: בדחיפת תגית v*, או בהפעלה ידנית עם release=true (יוצר את התגית לגרסה שב-manifest)
+      # פרסום לאחר בדיקות: תגית, הפעלה ידנית, או קומיט מפורש לפרסום על main.
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+        if: >-
+          startsWith(github.ref, 'refs/tags/v') || inputs.release ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+           contains(github.event.head_commit.message, '[release]'))
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
@@ -73,4 +76,4 @@ jobs:
           files: dist/*.zip
           name: שומר עיניים ${{ steps.ver.outputs.tag }}
           body_path: docs/releases/${{ steps.ver.outputs.tag }}.md
-          prerelease: ${{ inputs.prerelease != false }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}

@@ -177,7 +177,7 @@ try {
   });
 
   const expect = {
-    ok: { kind: 'image', ok: true, outline: 'solid', title: /אושרה · דמות אדם 0% \(סף 12%\)/, relaxed: false },
+    ok: { kind: 'image', ok: true, outline: 'solid', title: '', relaxed: false },
     midface: { kind: 'blocked', note: /פנים \(ודאות 50%\)/ },
     person: { kind: 'blocked', note: /דמות אדם/, outline: 'none' },
     face: { kind: 'blocked', note: /פנים/ },
@@ -186,7 +186,7 @@ try {
     srcset: { kind: 'blocked' },
     picimg: { kind: 'blocked' },
     inp: { kind: 'image', ok: true },
-    tiny: { kind: 'image', ok: true, title: /זעירה/ },
+    tiny: { kind: 'image', ok: true, title: '' },
     bigshown: { kind: 'blocked' },
     bigsmall: { kind: 'blocked' },          // D25: מ-120px בודקים גם בחלקים
     missing: { kind: 'blocked', note: /להוריד/ },
@@ -424,10 +424,26 @@ try {
       return { midface: g('midface'), ok: g('ok'), person: g('person'), low: g('low') };
     });
     const lvOk = lv.midface.kind === 'image' && lv.midface.relaxed && /247, 144, 9/.test(lv.midface.color) &&
-      /בדרגה המחמירה הייתה נחסמת/.test(lv.midface.title) && /דרגה רגילה/.test(lv.midface.title) &&
+      lv.midface.title === '' &&
       lv.ok.kind === 'image' && !lv.ok.relaxed && lv.person.kind === 'svg' && lv.low.kind === 'svg';
     if (!lvOk) { failures++; console.log('✗ normal level', JSON.stringify(lv)); }
-    else console.log('✓ normal level: mid face shown with orange frame + title; person (0.9) and low person (0.2) still blocked');
+    else console.log('✓ normal level: orange frame, no approval tooltip');
+    if (await lp.locator('[data-shomer-image-info]').count()) {
+      failures++; console.log('✗ labels are visible before opt-in');
+    }
+    await ctl.locator('details summary').click();
+    const infoToggle = ctl.locator('#show-image-info');
+    await infoToggle.check();
+    const badge = lp.locator('#midface + [data-shomer-image-info]');
+    await badge.filter({ hasText: 'פנים 50% (סף 70%)' }).waitFor();
+    await badge.filter({ hasText: 'בדרגה המחמירה הייתה נחסמת' }).waitFor();
+    await lp.locator('#tiny + [data-shomer-image-info]').filter({ hasText: 'תמונה זעירה' }).waitFor();
+    if (await lp.locator('#person + [data-shomer-image-info]').count()) {
+      failures++; console.log('✗ approval label shown under blocked image');
+    }
+    await infoToggle.uncheck();
+    await badge.waitFor({ state: 'detached' });
+    console.log('D55: opt-in image information appears and disappears on open tabs');
     if (shot) await lp.screenshot({ path: shot.replace(/\.png$/, '-level.png') });
 
     // G14: עמוד דינמי יוצר מחדש רכיב שנעלם בגלילה, עם אותו מקור וגודל.

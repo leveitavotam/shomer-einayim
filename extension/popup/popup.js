@@ -88,6 +88,9 @@ $('debug').addEventListener('change', (e) => chrome.storage.local.set({ debug: e
 chrome.storage.local.get({ markApproved: true }).then((v) => { $('mark').checked = v.markApproved !== false; });
 $('mark').addEventListener('change', (e) => chrome.storage.local.set({ markApproved: e.target.checked }));
 
+chrome.storage.local.get({ showImageInfo: false }).then((v) => { $('show-image-info').checked = v.showImageInfo === true; });
+$('show-image-info').addEventListener('change', (e) => chrome.storage.local.set({ showImageInfo: e.target.checked }));
+
 $('open-options').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
 $('version').textContent = chrome.runtime.getManifest().version;
 refresh();

@@ -9,11 +9,12 @@ import { POLICY, LEVELS, DETECTOR_FLOOR, tilesFor, decide, displayBucket, levelT
 
 // MediaPipe כותב הודעות מידע פנימיות (למשל "OpenGL error checking is disabled")
 // שמופיעות בדף השגיאות של התוסף ומבלבלות. מסננים רק אותן.
+const FEEDBACK_WARNING = /inference_feedback_manager[.]cc:\d+\] Feedback manager requires a model with a single signature inference[.] Disabling support for feedback tensors[.]/;
 const NOISE = /gl_context\.cc|OpenGL error checking is disabled|Created TensorFlow Lite XNNPACK delegate/;
 for (const level of ['warn', 'error', 'log', 'info']) {
   const orig = console[level].bind(console);
   console[level] = (...args) => {
-    if (args.length && typeof args[0] === 'string' && NOISE.test(args[0])) return;
+    if (args.length && typeof args[0] === 'string' && (NOISE.test(args[0]) || FEEDBACK_WARNING.test(args[0]))) return;
     orig(...args);
   };
 }
@@ -60,7 +61,7 @@ const ready = (async () => {
       gpu = await create('GPU');
       state.benchGpuMs = benchmark(gpu);
     } catch (e) {
-      console.warn('[shomer-einayim] GPU delegate failed', e);
+      console.info('[shomer-einayim] GPU delegate unavailable', e);
       gpu = null;
     }
     let cpu = null;
@@ -68,7 +69,7 @@ const ready = (async () => {
       cpu = await create('CPU');
       state.benchCpuMs = benchmark(cpu);
     } catch (e) {
-      console.warn('[shomer-einayim] CPU delegate failed', e);
+      console.info('[shomer-einayim] CPU delegate unavailable', e);
       cpu = null;
     }
     const useGpu = gpu && (!cpu || state.benchGpuMs <= state.benchCpuMs);

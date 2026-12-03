@@ -142,6 +142,7 @@ html[data-shomer-site-pending] {
   }
 
   function revoke(el) {
+    clearImageInfo(el);
     approved.delete(el);
     if (el.hasAttribute(OK_ATTR)) el.removeAttribute(OK_ATTR);
     if (el.hasAttribute('data-shomer-relaxed')) el.removeAttribute('data-shomer-relaxed');
@@ -268,9 +269,10 @@ html[data-shomer-site-pending] {
     else root.removeAttribute('data-shomer-mark');
   }
   try {
-    chrome.storage.local.get({ debug: true, markApproved: true, gmailFilters: {} }).then((v) => {
+    chrome.storage.local.get({ debug: true, markApproved: true, showImageInfo: false, gmailFilters: {} }).then((v) => {
       debugMode = v.debug !== false;
       setMark(v.markApproved !== false);
+      setImageInfo(v.showImageInfo === true);
       if (gmail) {
         gmailReady = true;
         setGmailImages(v.gmailFilters.images !== false);
@@ -283,6 +285,7 @@ html[data-shomer-site-pending] {
       if (gmail && ch.gmailFilters) setGmailImages(ch.gmailFilters.newValue?.images !== false);
       if (ch.debug) debugMode = ch.debug.newValue !== false;
       if (ch.markApproved) setMark(ch.markApproved.newValue !== false);
+      if (ch.showImageInfo) setImageInfo(ch.showImageInfo.newValue === true);
     });
   } catch (_) { /* ignore */ }
 
@@ -318,7 +321,10 @@ html[data-shomer-site-pending] {
     }
     const st = approved.get(img);
     if (!(st && st.kind === 'pending' && isStillPinned(img))) {
-      if (isStillPinned(img)) return;
+      if (isStillPinned(img)) {
+        if (imageInfoEnabled) updateImageInfo(img);
+        return;
+      }
       const url = imageUrlOf(img);
       requestTokens.delete(img);              // תוצאה של בדיקה ישנה (למקור קודם) תתעלם
       checking.delete(img);
@@ -359,7 +365,7 @@ html[data-shomer-site-pending] {
 
   const LEVEL_TEXT = { strict: 'מחמירה', normal: 'רגילה', lenient: 'מקלה' };
   const pct = (v) => Math.round(v * 100) + '%';
-  // D41: למה תמונה אושרה – מוצג בריחוף מעל כל תמונה שהוצגה
+  // D55: למה תמונה אושרה – מוצג מתחת לתמונה כשהמשתמש הפעיל את החיווי.
   function approvedText(res) {
     if (res.reason === 'tiny') return 'אושרה: תמונה זעירה (עד 24 פיקסלים), בלי בדיקה';
     if (typeof res.pmax !== 'number' || !res.thr) return 'אושרה: לא זוהתה דמות';
@@ -371,6 +377,43 @@ html[data-shomer-site-pending] {
   }
   // פרטי האישור של כל תמונה מוצגת – לדיווח על פספוס (D42)
   const imgMeta = new WeakMap();
+
+  let imageInfoEnabled = false;
+  const imageInfo = new WeakMap();
+
+  function clearImageInfo(img) {
+    imageInfo.get(img)?.remove();
+    imageInfo.delete(img);
+  }
+
+  function updateImageInfo(img) {
+    const meta = imgMeta.get(img);
+    if (!imageInfoEnabled || !meta || approved.get(img)?.kind !== 'img' || !isStillPinned(img)) {
+      clearImageInfo(img);
+      return;
+    }
+    const anchor = img.parentElement?.tagName === 'PICTURE' ? img.parentElement : img;
+    let label = imageInfo.get(img);
+    if (!label) {
+      label = document.createElement('span');
+      label.setAttribute('data-shomer-image-info', '');
+      label.dir = 'rtl';
+      label.style.cssText = 'display:block;font:12px/1.4 system-ui,sans-serif;color:#fff;background:#263238;padding:2px 5px;overflow-wrap:anywhere';
+      label.textContent = approvedText(meta.res);
+      imageInfo.set(img, label);
+    }
+    if (anchor.nextSibling !== label) anchor.after(label);
+  }
+
+  function setImageInfo(enabled) {
+    if (imageInfoEnabled === enabled) return;
+    imageInfoEnabled = enabled;
+    function visit(root) {
+      for (const img of root.querySelectorAll('img, input[type="image" i]')) updateImageInfo(img);
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) visit(el.shadowRoot);
+    }
+    visit(document);
+  }
 
   function reasonText(res) {
     if (!res) return 'אין תשובה ממנוע הבדיקה';
@@ -449,10 +492,7 @@ html[data-shomer-site-pending] {
       pin(img, res.dataUrl, 'img');
       imgMeta.set(img, { url, displayPx, res: { ...res, dataUrl: undefined } });
       if (res.relaxed) img.setAttribute('data-shomer-relaxed', '');
-      if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
-        img.setAttribute('title', 'שומר עיניים: ' + approvedText(res));
-        img.setAttribute('data-shomer-title', '');
-      }
+      if (imageInfoEnabled) updateImageInfo(img);
     } else {
       // נחסמה (או שהבדיקה נכשלה): תמונה חלופית שלנו, באותו גודל טבעי של המקור
       let w = res && Number(res.w), h = res && Number(res.h);
@@ -470,6 +510,7 @@ html[data-shomer-site-pending] {
   const ORIGINAL_ATTRIBUTES = ['src', 'srcset', 'sizes'];
 
   function pin(img, src, kind) {
+    clearImageInfo(img);
     const parent = img.parentElement;
     const sources = parent?.tagName === 'PICTURE' ? parent.querySelectorAll(':scope > source[srcset]') : [];
     if (gmail && !isStillPinned(img)) {
@@ -638,6 +679,13 @@ html[data-shomer-site-pending] {
         const svg = svgOwner(t);
         if (svg) onSvgChanged(svg);
       } else if (m.type === 'childList') {
+        if (imageInfoEnabled) {
+          for (const n of m.removedNodes) {
+            if (n.nodeType !== 1 || n.isConnected) continue;
+            clearImageInfo(n);
+            for (const img of n.querySelectorAll('img, input[type="image" i]')) clearImageInfo(img);
+          }
+        }
         for (const n of m.addedNodes) {
           if (n.nodeType === 1) {
             const svg = n.localName !== 'svg' ? svgOwner(n) : (n.parentElement && svgOwner(n.parentElement));
