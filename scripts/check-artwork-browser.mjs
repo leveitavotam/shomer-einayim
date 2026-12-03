@@ -8,8 +8,9 @@ const extension = path.resolve('extension');
 const profile = await mkdtemp(path.join(os.tmpdir(), 'shomer-artwork-'));
 try {
   const context = await chromium.launchPersistentContext(profile, {
+    executablePath: chromium.executablePath(),
     headless: true,
-    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-sandbox']
+    args: ['--headless=new', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--no-sandbox']
   });
   try {
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
