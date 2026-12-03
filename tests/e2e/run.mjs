@@ -80,8 +80,27 @@ const server = http.createServer((req, res) => {
   if (!existsSync(file)) { res.writeHead(404); res.end('nope'); return; }
   const headers = { 'content-type': types[path.extname(file)] || 'application/octet-stream' };
   if (p === '/') headers['permissions-policy'] = 'camera=()';
+  const bytes = readFileSync(file);
+  if (p === '/tone.wav') {
+    headers['accept-ranges'] = 'bytes';
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+    if (range) {
+      const start = Number(range[1]);
+      const end = Math.min(range[2] ? Number(range[2]) : bytes.length - 1, bytes.length - 1);
+      if (start > end) {
+        res.writeHead(416, { 'content-range': `bytes */${bytes.length}` });
+        res.end();
+        return;
+      }
+      const chunk = bytes.subarray(start, end + 1);
+      res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${bytes.length}`, 'content-length': chunk.length });
+      res.end(chunk);
+      return;
+    }
+    headers['content-length'] = bytes.length;
+  }
   res.writeHead(200, headers);
-  res.end(readFileSync(file));
+  res.end(bytes);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
