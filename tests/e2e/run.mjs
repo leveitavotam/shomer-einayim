@@ -218,7 +218,8 @@ try {
         const observer = new MutationObserver(() => {
           const src = img.getAttribute('src') || '';
           if (!img.hasAttribute('data-shomer-ok') || !src.startsWith('data:image/')) return;
-          if (src.startsWith('data:image/svg') && decodeURIComponent(src).includes('ממתינה')) return;
+          // תמונה חלופית קטנה מציגה שעון חול וצבע רקע גם כשהכיתוב לא נכנס.
+          if (src.startsWith('data:image/svg') && decodeURIComponent(src).includes('fill="#eef4fb"')) return;
           clearTimeout(timer);
           observer.disconnect();
           resolve({ shown: !img.hasAttribute('data-shomer-ph'), ms: Math.round(performance.now() - started), src });
@@ -241,9 +242,9 @@ try {
       failures++;
       console.log('✗ scroll recreation/source reset reuses only the previously checked bytes');
     }
-    await replay(scrollUrl, 48);
+    const resized = await replay(scrollUrl, 48);
     const resizedRequests = (await diagnostics('log')).filter((entry) => entry.url.endsWith(scrollUrl));
-    if (!resizedRequests.slice(messages).some((entry) => entry.displayPx === 48)) {
+    if (!resized.shown || !resizedRequests.slice(messages).some((entry) => entry.displayPx === 48)) {
       failures++;
       console.log('✗ a different display size must be verified', resizedRequests.map((entry) => entry.displayPx));
     }
