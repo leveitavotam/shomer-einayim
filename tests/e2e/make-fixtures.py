@@ -1,5 +1,6 @@
 """יוצר תמונות בדיקה צבעוניות (ראו fake-vision_bundle.mjs). שימוש: python3 make-fixtures.py <dir>"""
 import sys
+import wave
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -32,4 +33,7 @@ Image.new('RGB', (16, 16), (255, 0, 0)).save(out / 'tiny-red.png')
 
 frames = [Image.new('RGB', (300, 200), c) for c in [(200, 200, 200), (255, 0, 0)]]
 frames[0].save(out / 'anim.gif', save_all=True, append_images=frames[1:], duration=200, loop=0)
+with wave.open(str(out / 'tone.wav'), 'wb') as audio:
+    audio.setparams((1, 1, 8000, 0, 'NONE', 'not compressed'))
+    audio.writeframes(bytes([110] * 20 + [146] * 20) * 6000)
 print('fixtures ok')

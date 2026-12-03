@@ -49,6 +49,7 @@
       "js": [
         "content/site.js",
         "content/placeholder.js",
+        "content/audio-controls.js",
         "content/content.js",
         "content/textfilter-lib.js",
         "content/text.js"

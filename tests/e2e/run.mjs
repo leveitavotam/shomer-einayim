@@ -43,7 +43,7 @@ const fixtures = path.join(tmp, 'fixtures');
 execFileSync('python3', [path.join(here, 'make-fixtures.py'), fixtures], { stdio: 'inherit' });
 
 // ---- שרת מקומי
-const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8' };
+const types = { '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8' };
 const server = http.createServer((req, res) => {
   const u0 = new URL(req.url, 'http://x');
   const hostHdr = (req.headers.host || '').split(':')[0];
@@ -223,6 +223,47 @@ try {
   if (pip.enabled || pip.cameraAllowed || !pip.marked || !pip.reapplied || pip.rejection !== 'SecurityError') {
     failures++; console.log('✗ video PiP policy or video protection', pip);
   } else console.log('D50: browser PiP denied, existing response policy preserved, dynamic shadow video protected');
+
+  // D51: נגן עם פקדים מובנים ונגן אתר עם כפתור הפעלה נפרד וכתוביות HTML.
+  await page.evaluate(() => {
+    const holder = document.createElement('section');
+    holder.id = 'audio-test';
+    holder.innerHTML = `<video id="native-audio" controls preload="auto" src="/tone.wav" width="240" height="135"></video>
+      <div id="custom-player" style="position:relative;width:240px;height:135px">
+        <video id="custom-audio" preload="auto" src="/tone.wav" width="240" height="135"></video>
+        <button id="site-play" style="position:absolute;bottom:0;left:0">הפעלה של האתר</button>
+        <span id="site-captions" style="position:absolute;bottom:25px;left:0">כתוביות של האתר</span>
+      </div>`;
+    holder.querySelector('#site-play').addEventListener('click', () => holder.querySelector('#custom-audio').play());
+    document.body.prepend(holder);
+  });
+  const native = page.locator('#native-audio + [data-shomer-audio]');
+  const custom = page.locator('#custom-audio + [data-shomer-audio]');
+  await native.getByText('מצב שמע בלבד', { exact: false }).waitFor();
+  await custom.locator('details:not([open])').waitFor();
+  await native.getByRole('button', { name: 'הפעלה', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#native-audio').currentTime > 0);
+  await native.getByRole('button', { name: 'השהיה', exact: true }).click();
+  await native.getByRole('button', { name: '10 שניות קדימה' }).click();
+  await page.waitForFunction(() => {
+    const video = document.querySelector('#native-audio');
+    return video.paused && video.currentTime >= 10 && getComputedStyle(video).opacity === '0';
+  });
+  await native.getByRole('button', { name: 'השתקה', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#native-audio').muted);
+  await page.locator('#site-play').click();
+  await page.waitForFunction(() => document.querySelector('#custom-audio').currentTime > 0);
+  if (!await page.locator('#site-captions').isVisible()) { failures++; console.log('✗ separate captions hidden'); }
+  await custom.locator('summary').click();
+  await custom.getByRole('button', { name: 'השהיה', exact: true }).click();
+  await page.locator('#custom-audio').evaluate((video) => { video.src = '/tone.wav?next'; });
+  await custom.getByRole('button', { name: 'הפעלה', exact: true }).click();
+  await page.waitForFunction(() => {
+    const video = document.querySelector('#custom-audio');
+    return !video.paused && video.currentTime > 0 && video.currentTime < 5 && getComputedStyle(video).opacity === '0';
+  });
+  await page.locator('#audio-test').evaluate((el) => el.remove());
+  console.log('D51: audio controls play, pause, seek, mute and handle source changes; site controls and captions remain usable');
 
   // G15/G16: הסינון פעיל ב-Gmail ובדף המארח, והאתגר נשאר מוצג בתוך מסגרת הספק.
   {

@@ -191,7 +191,7 @@ async function protectOpenTabs() {
       target: { tabId: tab.id, documentIds: visualIds }, files: ['content/hide.css'], origin: 'USER'
     }).catch(() => {});
     const target = { tabId: tab.id, documentIds: documents.map(({ documentId }) => documentId) };
-    chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/content.js', 'content/textfilter-lib.js', 'content/text.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/audio-controls.js', 'content/content.js', 'content/textfilter-lib.js', 'content/text.js'] }).catch(() => {});
   }
 }
 

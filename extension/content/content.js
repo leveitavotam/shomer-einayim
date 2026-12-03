@@ -539,6 +539,7 @@ html[data-shomer-site-pending] {
       video.disablePictureInPicture = true;
     }
     closeVideoPictureInPicture(video);
+    globalThis.__shomerAudio?.watch(video);
   }
 
   function onPictureInPicture(event) {
@@ -698,7 +699,10 @@ html[data-shomer-site-pending] {
     for (const el of root.querySelectorAll('*')) {
       if (el.localName === 'video') {
         if (imagesEnabled) guardVideo(el);
-        else if (pipDisabledByUs.delete(el)) el.disablePictureInPicture = false;
+        else {
+          globalThis.__shomerAudio?.unwatch(el);
+          if (pipDisabledByUs.delete(el)) el.disablePictureInPicture = false;
+        }
       }
       if (el.localName === 'img' || el.localName === 'input' || el.localName === 'svg') {
         if (!imagesEnabled) restoreImage(el);
