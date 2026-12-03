@@ -40,6 +40,10 @@ rmSync(path.join(ext, 'vendor'), { recursive: true, force: true });
 mkdirSync(path.join(ext, 'vendor', 'mediapipe', 'wasm'), { recursive: true });
 cpSync(path.join(here, 'fake-vision_bundle.mjs'), path.join(ext, 'vendor', 'mediapipe', 'vision_bundle.mjs'));
 mkdirSync(path.join(ext, 'models'), { recursive: true });
+writeFileSync(path.join(ext, 'vendor', 'ASSETS.json'), JSON.stringify({
+  mediapipeTasksVision: 'fake',
+  modelHashes: { 'object_detector.tflite': 'a'.repeat(64), 'face_detector.tflite': 'b'.repeat(64) }
+}));
 writeFileSync(path.join(ext, 'models', 'object_detector.tflite'), 'fake');
 writeFileSync(path.join(ext, 'models', 'face_detector.tflite'), 'fake');
 
@@ -48,6 +52,7 @@ execFileSync('python3', [path.join(here, 'make-fixtures.py'), fixtures], { stdio
 
 // ---- שרת מקומי
 const types = { '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8' };
+let diskImage = 'disk-gray.png';
 const server = http.createServer((req, res) => {
   const u0 = new URL(req.url, 'http://x');
   const hostHdr = (req.headers.host || '').split(':')[0];
@@ -64,6 +69,11 @@ const server = http.createServer((req, res) => {
     return;
   }
   const p = decodeURIComponent(u0.pathname);
+  if (p === '/disk-cache.png') {
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+    res.end(readFileSync(path.join(fixtures, diskImage)));
+    return;
+  }
   const file = p === '/' ? path.join(here, 'page.html')
     : p === '/news.html' ? path.join(here, 'news.html')
     : path.join(fixtures, path.basename(p));
@@ -694,6 +704,41 @@ try {
   } else console.log(`✓ diag log (det ${JSON.stringify(dred.det.slice(0, 2))}, verdicts unchanged${dblue ? ', face entry ok' : ''})`);
   await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'diag', detail: false }));
   await dpage.close();
+
+  // D57: בדיקה חוזרת במסמך מנוע חדש, לפי אותם בייטים גם בכתובת אחרת.
+  const diskControl = await ctx.newPage();
+  await diskControl.goto(`chrome-extension://${new URL(sw.url()).host}/options/options.html`);
+  const request = (message) => diskControl.evaluate((m) => chrome.runtime.sendMessage(m), message);
+  const diskUrl = base + 'disk-cache.png';
+  const verifyDisk = (suffix) => request({ type: 'shomer:verify', url: diskUrl + suffix, displayPx: 160 });
+  const firstDisk = await verifyDisk('?first');
+  await sw.evaluate(() => chrome.offscreen.closeDocument());
+  const secondDisk = await verifyDisk('?other-address');
+  const cachedStats = await request({ type: 'shomer:status' });
+  if (!firstDisk.ok || !secondDisk.ok || firstDisk.hash !== secondDisk.hash ||
+      firstDisk.dataUrl !== secondDisk.dataUrl || secondDisk.thr.personScore !== 0.12 ||
+      cachedStats.persistentHits !== 1 || cachedStats.timed !== 0) {
+    failures++; console.log('✗ persisted decision was not reused after restarting the engine', cachedStats);
+  }
+  await request({ type: 'shomer:setLevel', level: 'normal', confirmed: true });
+  const normalDisk = await verifyDisk('?normal');
+  const normalStats = await request({ type: 'shomer:status' });
+  if (normalDisk.thr?.personScore !== 0.18 || normalStats.timed !== 1) {
+    failures++; console.log('✗ a saved decision was reused for another threshold', normalStats);
+  }
+  diskImage = 'red.png';
+  await sw.evaluate(() => chrome.offscreen.closeDocument());
+  const changedDisk = await verifyDisk('?other-address');
+  if (changedDisk.ok || changedDisk.reason !== 'person') {
+    failures++; console.log('✗ changed image bytes reused an approval', changedDisk.reason);
+  }
+  diskImage = 'disk-gray.png';
+  await sw.evaluate(async (hash) => chrome.storage.local.set({ imageBlock: { urls: [], hashes: [hash] } }), firstDisk.hash);
+  await sw.evaluate(() => chrome.offscreen.closeDocument());
+  const blockedDisk = await verifyDisk('?blocklist');
+  if (blockedDisk.reason !== 'reported') { failures++; console.log('✗ report did not override disk cache'); }
+  else console.log('D57: disk reuse after engine restart, threshold isolation, changed bytes and report precedence verified');
+  await diskControl.close();
 } finally {
   await ctx.close();
   server.close();

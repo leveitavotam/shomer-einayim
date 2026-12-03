@@ -7,6 +7,18 @@ import { FilesetResolver, ObjectDetector, FaceDetector } from './vendor/mediapip
 import { sniffFormat, isAnimated } from './lib/formats.js';
 import { POLICY, LEVELS, DETECTOR_FLOOR, tilesFor, decide, displayBucket, levelThresholds, normalizeLevel } from './lib/policy.js';
 
+import { readImageDecision, writeImageDecision } from './lib/image-decisions.js';
+
+const diskModelVersion = fetch(chrome.runtime.getURL('vendor/ASSETS.json'))
+  .then((response) => response.ok ? response.json() : null)
+  .then((assets) => {
+    const object = assets?.modelHashes?.['object_detector.tflite'];
+    const face = assets?.modelHashes?.['face_detector.tflite'];
+    if (![object, face].every((hash) => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) ||
+        !assets.mediapipeTasksVision) return null;
+    return [chrome.runtime.getManifest().version, assets.mediapipeTasksVision, object, face];
+  }).catch(() => null);
+
 // MediaPipe כותב הודעות מידע פנימיות (למשל "OpenGL error checking is disabled")
 // שמופיעות בדף השגיאות של התוסף ומבלבלות. מסננים רק אותן.
 const FEEDBACK_WARNING = /inference_feedback_manager[.]cc:\d+\] Feedback manager requires a model with a single signature inference[.] Disabling support for feedback tensors[.]/;
@@ -29,6 +41,7 @@ const state = {
   delegate: null,
   totalMs: 0,
   timed: 0,
+  persistentHits: 0,
   relaxed: 0,        // אושרו רק בזכות דרגה מקלה (D41)
   reported: 0        // נחסמו כי המשתמש דיווח עליהן (D42)
 };
@@ -274,6 +287,14 @@ function toDataUrl(bytes, mime) {
   });
 }
 
+async function checkedResult(verdict, bytes, mime, url, hash, level, thr) {
+  if (hash && blockedHashes.has(hash)) return blocked('reported');
+  if (!verdict.ok) return verdict;
+  const dataUrl = url.startsWith('data:') ? url : await toDataUrl(bytes, mime);
+  if (hash && blockedHashes.has(hash)) return blocked('reported');
+  return { ...verdict, dataUrl, hash, level, thr, relaxed: !!verdict.relaxed };
+}
+
 // mode: 'filter' – בדיקה מלאה; 'block-all' – רק מידות (לתמונה החלופית), תמיד חסום.
 // כל תשובת חסימה כוללת w/h כשהם ידועים, כדי שהתמונה החלופית תהיה באותו גודל.
 async function check(url, mode, displayPx, level, reload) {
@@ -296,6 +317,17 @@ async function check(url, mode, displayPx, level, reload) {
   const fmt = sniffFormat(bytes);
   if (fmt.kind === 'unknown') return blocked('unknown-format');
 
+  const thr = levelThresholds(level);
+  const version = hash && mode === 'filter' && !reload && !diagDetail ? await diskModelVersion : null;
+  const diskKey = version ? JSON.stringify([version, state.delegate, level, thr, displayBucket(displayPx), hash]) : null;
+  if (diskKey) {
+    const saved = await readImageDecision(diskKey);
+    if (saved) {
+      state.persistentHits++;
+      return checkedResult({ ...saved, cached: 'indexeddb' }, bytes, fmt.mime, url, hash, level, thr);
+    }
+  }
+
   let decoded;
   try {
     decoded = await decode(bytes, fmt.mime);   // לתמונה מונפשת – הפריים הראשון, רק לצורך מידות
@@ -311,7 +343,6 @@ async function check(url, mode, displayPx, level, reload) {
   if (mode === 'block-all') return done(blocked('block-all'));
   if (isAnimated(bytes, fmt.kind)) return done(blocked('animated'));
 
-  const thr = levelThresholds(level);
   let verdict;
   if (decoded.w <= POLICY.tinySizePx && decoded.h <= POLICY.tinySizePx) {
     verdict = { ok: true, reason: 'tiny' };
@@ -328,12 +359,11 @@ async function check(url, mode, displayPx, level, reload) {
       verdict = blocked('detect-error');
     }
   }
-  if (!verdict.ok) return done(verdict);
-
-  const dataUrl = url.startsWith('data:') ? url : await toDataUrl(bytes, fmt.mime);
-  // פרטי האישור (D41): מי אישר, הציונים, הספים, וסימון "אושרה רק בזכות הקלה"
-  return done({ ok: true, reason: verdict.reason, dataUrl, hash, level, thr,
-    pmax: verdict.pmax, fmax: verdict.fmax, relaxed: !!verdict.relaxed, tilesN: verdict.tilesN });
+  const result = done(verdict);
+  if (diskKey && ['no-person', 'tiny', 'person', 'face'].includes(result.reason)) {
+    await writeImageDecision(diskKey, { ...result, thr });
+  }
+  return checkedResult(result, bytes, fmt.mime, url, hash, level, thr);
 }
 
 async function handleVerify(url, mode, displayPx, level, partition = '') {
@@ -380,6 +410,7 @@ function logVerdict(msg, res, ms) {
     w: res.w, h: res.h,
     displayPx: Number(msg.displayPx) || 0,
     ms: Math.round(ms),
+    cached: res.cached,
     level: normalizeLevel(msg.level),
     ...(res.ok && typeof res.pmax === 'number' ? { pmax: res.pmax, fmax: res.fmax, relaxed: !!res.relaxed } : {}),
     ...(res.det ? { det: res.det, tiles: res.tiles, pmax: res.pmax, fmax: res.fmax } : {})

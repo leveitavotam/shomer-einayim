@@ -28,6 +28,7 @@ export const FilesetResolver = {
 
 export const ObjectDetector = {
   async createFromOptions(_fs, opts) {
+    if (opts.baseOptions?.delegate === 'GPU') throw new Error('Test fixture uses a stable CPU delegate');
     const min = opts.scoreThreshold ?? 0.5;
     return {
       detect(canvas) {

@@ -3,6 +3,7 @@
 //  * מודלי הזיהוי (tflite)
 // רץ ב-GitHub Actions (שיש לו אינטרנט), או אצלך במחשב: npm install && npm run fetch-assets
 
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -73,10 +74,14 @@ async function download(model) {
 
 const mpVersion = await copyMediapipe();
 const sources = {};
-for (const m of MODELS) sources[m.file] = await download(m);
+const modelHashes = {};
+for (const m of MODELS) {
+  sources[m.file] = await download(m);
+  modelHashes[m.file] = createHash('sha256').update(await readFile(path.join(modelsDir, m.file))).digest('hex');
+}
 await writeFile(
   path.join(ext, 'vendor', 'ASSETS.json'),
-  JSON.stringify({ mediapipeTasksVision: mpVersion, models: sources, fetchedAt: new Date().toISOString() }, null, 2)
+  JSON.stringify({ mediapipeTasksVision: mpVersion, models: sources, modelHashes, fetchedAt: new Date().toISOString() }, null, 2)
 );
 for (const m of MODELS) await stat(path.join(modelsDir, m.file));
 console.log('כל הקבצים מוכנים.');

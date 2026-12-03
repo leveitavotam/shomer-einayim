@@ -18,6 +18,7 @@ def card(name, color, size=(400, 300)):
 
 
 card('gray.png', None)
+card('disk-gray.png', None, (263, 249))
 card('red.png', (255, 0, 0))
 card('green.png', (0, 255, 0))
 card('blue.png', (0, 0, 255))
