@@ -53,7 +53,7 @@ jobs:
           timeout 300 bash -e -c '
             python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchvision==0.21.0 &
             torch_pid=$!
-            npm install --no-save --no-audit --no-fund @huggingface/transformers@3.7.1 &
+            npm install --no-save --no-audit --no-fund --onnxruntime-node-install-cuda=skip @huggingface/transformers@3.7.1 &
             npm_pid=$!
             python -m pip install -q mediapipe==0.10.21 "numpy<2" transformers==4.51.3
             wait "$torch_pid"
