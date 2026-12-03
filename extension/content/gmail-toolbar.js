@@ -22,6 +22,26 @@
     [/^(הבא|הודעות ישנות יותר|ישנים יותר|older|next)$/iu, '›'],
     [/^(הקודם|הודעות חדשות יותר|חדשים יותר|newer|previous)$/iu, '‹']
   ];
+  const nativeAttr = 'data-shomer-gmail-native-icon';
+  const nodeSelector = '.J-J5-Ji, .T-I-J3, .ita-icon-20';
+  const gm3Icons = [
+    'check_box_outline_blank', 'arrow_drop_down', 'archive', 'report', 'delete', 'drafts',
+    'drive_file_move_outline', 'refresh', 'more_vert', 'chevron_left', 'chevron_right'
+  ];
+  const assets = [
+    ...gm3Icons.map((name) =>
+      'https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/' + name + '_baseline_nv700_20dp.png'),
+    'https://www.gstatic.com/images/icons/material/system_gm/1x/arrow_drop_down_black_20dp.png',
+    'https://www.gstatic.com/inputtools/images/ita_sprite8.png'
+  ];
+  const assetIds = new Map(assets.map((url, id) => ['url("' + url + '")', String(id)]));
+  const nativeSheet = new CSSStyleSheet();
+  nativeSheet.replaceSync(assets.map((url, id) =>
+    `:is(${toolbar}) [${nativeAttr}="${id}"]:not(${excluded}, .a3s *, [contenteditable="true"] *) {
+      background-image: url("${url}") !important;
+    }`).join(''));
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, nativeSheet];
+
   let scheduled = false;
   let imagesEnabled = true;
 
@@ -38,20 +58,51 @@
     for (const attr of [iconAttr, staticAttr, textAttr]) control.removeAttribute(attr);
   }
 
+  function restoreNativeIcons(controls) {
+    const elements = [...new Set([...controls].flatMap((control) => [control, ...control.querySelectorAll(nodeSelector)]))]
+      .filter((element) => !element.closest(excluded));
+    let backgrounds;
+    nativeSheet.disabled = true;
+    try {
+      backgrounds = globalThis.__shomerReadGmailBackgrounds?.(elements) || [];
+    } finally {
+      nativeSheet.disabled = false;
+    }
+    const restored = new Set();
+    for (let i = 0; i < elements.length; i++) {
+      const element = elements[i];
+      const id = assetIds.get(backgrounds[i]);
+      if (id === undefined) element.removeAttribute(nativeAttr);
+      else {
+        restored.add(element);
+        if (element.getAttribute(nativeAttr) !== id) element.setAttribute(nativeAttr, id);
+      }
+    }
+    return restored;
+  }
+
   function refresh() {
     scheduled = false;
     for (const control of document.querySelectorAll(`[${iconAttr}]`)) {
       if (!imagesEnabled || !control.closest(toolbar) || control.closest(excluded)) clearFallback(control);
     }
-    if (!imagesEnabled) return;
+    if (!imagesEnabled) {
+      for (const element of document.querySelectorAll(`[${nativeAttr}]`)) element.removeAttribute(nativeAttr);
+      return;
+    }
     const controls = new Set();
     for (const bar of document.querySelectorAll(toolbar)) {
       if (!bar.closest(excluded)) for (const control of bar.querySelectorAll(button)) controls.add(control);
     }
+    const restored = restoreNativeIcons(controls);
+    for (const element of document.querySelectorAll(`[${nativeAttr}]`)) {
+      if (!restored.has(element)) element.removeAttribute(nativeAttr);
+    }
     for (const control of controls) {
+      const original = restored.has(control) || control.querySelector(`[${nativeAttr}]`);
       const label = (control.getAttribute('aria-label') || control.getAttribute('data-tooltip') ||
         control.getAttribute('title') || '').trim();
-      if (control.closest(excluded) || !label || control.innerText.trim() || hasVisibleIcon(control)) {
+      if (control.closest(excluded) || !label || control.innerText.trim() || original || hasVisibleIcon(control)) {
         clearFallback(control);
         continue;
       }

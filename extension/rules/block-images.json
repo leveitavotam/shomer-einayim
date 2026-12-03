@@ -87,5 +87,56 @@
         "mail.google.com"
       ]
     }
+  },
+  {
+    "id": 6,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "regexFilter": "^https://ssl[.]gstatic[.]com/ui/v1/icons/mail/gm3/1x/(check_box_outline_blank|arrow_drop_down|archive|report|delete|drafts|drive_file_move_outline|refresh|more_vert|chevron_left|chevron_right)_baseline_nv700_20dp[.]png$"
+    }
+  },
+  {
+    "id": 7,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "regexFilter": "^https://www[.]gstatic[.]com/(images/icons/material/system_gm/1x/arrow_drop_down_black_20dp[.]png|inputtools/images/ita_sprite8[.]png)$"
+    }
+  },
+  {
+    "id": 8,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "regexFilter": "^https://mail[.]google[.]com(:[0-9]+)?/mail/u/[0-9]+/images/cleardot[.]gif$"
+    }
   }
 ]

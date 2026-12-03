@@ -68,6 +68,19 @@ html[data-shomer-site-pending] {
     gmailTextCss.replaceSync(SHADOW_CSS.slice(textRules));
     gmailImagesCss.replaceSync(SHADOW_CSS.slice(0, textRules));
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, gmailTextCss, gmailImagesCss];
+    globalThis.__shomerReadGmailBackgrounds = (elements) => {
+      const rule = [...gmailImagesCss.cssRules].find((entry) => entry.style?.getPropertyValue('background-image'));
+      if (!rule) return [];
+      const style = rule.style;
+      const value = style.getPropertyValue('background-image');
+      const priority = style.getPropertyPriority('background-image');
+      style.removeProperty('background-image');
+      try {
+        return elements.map((element) => getComputedStyle(element).backgroundImage);
+      } finally {
+        style.setProperty('background-image', value, priority);
+      }
+    };
   }
 
   /** @type {WeakMap<Element, {pinned: string|null, kind: string}>} */
@@ -282,10 +295,27 @@ html[data-shomer-site-pending] {
     return w > 0 && h > 0 ? [w, h] : [0, 0];
   }
 
+  function isGmailToolbarSpacer(img) {
+    if (!gmail || !img.matches('.G-atb img.T-I-J3:not(.a3s *)') || img.hasAttribute('srcset') ||
+        img.closest('picture')) return false;
+    const url = imageUrlOf(img);
+    if (!url) return false;
+    const parsed = new URL(url);
+    return parsed.origin === location.origin && !parsed.search && !parsed.hash &&
+      /^\/mail\/u\/\d+\/images\/cleardot[.]gif$/.test(parsed.pathname);
+  }
+
   // כל תמונה שיש לה מקור מקבלת מיד תמונה חלופית "ממתינה לבדיקה",
   // כך שרואים את ההבדל בין "אין כאן תמונה", "ממתינה" ו"נבדקה".
   function processImg(img) {
     if (!gmailReady || !imagesEnabled) return;
+    if (isGmailToolbarSpacer(img)) {
+      requestTokens.delete(img);
+      checking.delete(img);
+      revoke(img);
+      approve(img, img.getAttribute('src'), 'gmail-spacer');
+      return;
+    }
     const st = approved.get(img);
     if (!(st && st.kind === 'pending' && isStillPinned(img))) {
       if (isStillPinned(img)) return;
