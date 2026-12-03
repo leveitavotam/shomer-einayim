@@ -72,6 +72,7 @@ async function download(model) {
   throw new Error(`הורדת ${model.name} נכשלה: ${lastErr && lastErr.message}`);
 }
 
+const { version: extensionVersion } = JSON.parse(await readFile(path.join(ext, 'manifest.json'), 'utf8'));
 const mpVersion = await copyMediapipe();
 const sources = {};
 const modelHashes = {};
@@ -81,7 +82,7 @@ for (const m of MODELS) {
 }
 await writeFile(
   path.join(ext, 'vendor', 'ASSETS.json'),
-  JSON.stringify({ mediapipeTasksVision: mpVersion, models: sources, modelHashes, fetchedAt: new Date().toISOString() }, null, 2)
+  JSON.stringify({ extensionVersion, mediapipeTasksVision: mpVersion, models: sources, modelHashes, fetchedAt: new Date().toISOString() }, null, 2)
 );
 for (const m of MODELS) await stat(path.join(modelsDir, m.file));
 console.log('כל הקבצים מוכנים.');

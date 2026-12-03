@@ -41,7 +41,7 @@ mkdirSync(path.join(ext, 'vendor', 'mediapipe', 'wasm'), { recursive: true });
 cpSync(path.join(here, 'fake-vision_bundle.mjs'), path.join(ext, 'vendor', 'mediapipe', 'vision_bundle.mjs'));
 mkdirSync(path.join(ext, 'models'), { recursive: true });
 writeFileSync(path.join(ext, 'vendor', 'ASSETS.json'), JSON.stringify({
-  mediapipeTasksVision: 'fake',
+  extensionVersion: testManifest.version, mediapipeTasksVision: 'fake',
   modelHashes: { 'object_detector.tflite': 'a'.repeat(64), 'face_detector.tflite': 'b'.repeat(64) }
 }));
 writeFileSync(path.join(ext, 'models', 'object_detector.tflite'), 'fake');
@@ -712,13 +712,25 @@ try {
   const diskUrl = base + 'disk-cache.png';
   const verifyDisk = (suffix) => request({ type: 'shomer:verify', url: diskUrl + suffix, displayPx: 160 });
   const firstDisk = await verifyDisk('?first');
+  const firstDiskStatus = await request({ type: 'shomer:status' });
+  const diskCount = await diskControl.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('shomer-image-decisions');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains('decisions')) { db.close(); resolve(0); return; }
+      const count = db.transaction('decisions').objectStore('decisions').count();
+      count.onsuccess = () => { db.close(); resolve(count.result); };
+      count.onerror = () => { db.close(); reject(count.error); };
+    };
+  }));
   await sw.evaluate(() => chrome.offscreen.closeDocument());
   const secondDisk = await verifyDisk('?other-address');
   const cachedStats = await request({ type: 'shomer:status' });
-  if (!firstDisk.ok || !secondDisk.ok || firstDisk.hash !== secondDisk.hash ||
+  if (!firstDiskStatus.persistentCacheReady || !diskCount || !firstDisk.ok || !secondDisk.ok || firstDisk.hash !== secondDisk.hash ||
       firstDisk.dataUrl !== secondDisk.dataUrl || secondDisk.thr.personScore !== 0.12 ||
       cachedStats.persistentHits !== 1 || cachedStats.timed !== 0) {
-    failures++; console.log('✗ persisted decision was not reused after restarting the engine', cachedStats);
+    failures++; console.log('✗ persisted decision was not reused after restarting the engine', { cachedStats, firstDiskStatus, diskCount });
   }
   await request({ type: 'shomer:setLevel', level: 'normal', confirmed: true });
   const normalDisk = await verifyDisk('?normal');

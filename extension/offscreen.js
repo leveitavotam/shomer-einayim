@@ -15,8 +15,8 @@ const diskModelVersion = fetch(chrome.runtime.getURL('vendor/ASSETS.json'))
     const object = assets?.modelHashes?.['object_detector.tflite'];
     const face = assets?.modelHashes?.['face_detector.tflite'];
     if (![object, face].every((hash) => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) ||
-        !assets.mediapipeTasksVision) return null;
-    return [chrome.runtime.getManifest().version, assets.mediapipeTasksVision, object, face];
+        !assets.mediapipeTasksVision || !assets.extensionVersion) return null;
+    return [assets.extensionVersion, assets.mediapipeTasksVision, object, face];
   }).catch(() => null);
 
 // MediaPipe כותב הודעות מידע פנימיות (למשל "OpenGL error checking is disabled")
@@ -455,7 +455,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'status') {
-    ready.then(() => sendResponse({ ...state, cacheEntries: cache.size }));
+    Promise.all([ready, diskModelVersion]).then(([, version]) =>
+      sendResponse({ ...state, cacheEntries: cache.size, persistentCacheReady: !!version }));
     return true;
   }
   return false;
