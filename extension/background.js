@@ -120,10 +120,10 @@ function isCaptchaDocument(url) {
 }
 
 // שכבת הגנה נוספת: אותו CSS כגיליון ברמת "משתמש".
-chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
+chrome.webNavigation.onCommitted.addListener(({ tabId, documentId, url }) => {
   if (isCaptchaDocument(url)) return;
   chrome.scripting.insertCSS({
-    target: { tabId, frameIds: [frameId] },
+    target: { tabId, documentIds: [documentId] },
     files: ['content/hide.css'],
     origin: 'USER'
   }).catch(() => { /* דפים שאסור להזריק אליהם (chrome:// וכו') */ });
@@ -134,9 +134,10 @@ async function protectOpenTabs() {
   for (const tab of tabs) {
     if (!tab.id || !tab.url || !/^(https?|file):/.test(tab.url)) continue;
     const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => []);
-    const frameIds = (frames || []).filter(({ url }) => !isCaptchaDocument(url)).map(({ frameId }) => frameId);
-    if (!frameIds.length) continue;
-    const target = { tabId: tab.id, frameIds };
+    const documentIds = (frames || []).filter(({ documentId, url }) => documentId && !isCaptchaDocument(url))
+      .map(({ documentId }) => documentId);
+    if (!documentIds.length) continue;
+    const target = { tabId: tab.id, documentIds };
     chrome.scripting.insertCSS({ target, files: ['content/hide.css'], origin: 'USER' }).catch(() => {});
     chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/content.js', 'content/textfilter-lib.js', 'content/text.js'] }).catch(() => {});
   }
