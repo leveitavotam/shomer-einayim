@@ -1,0 +1,72 @@
+name: Threshold replay
+on:
+  push:
+    branches: [experiment/threshold-replay]
+    paths: ['tools/threshold-study/**', '.github/workflows/threshold-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: threshold-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: leveitavotam/shomer-einayim-reports
+          token: ${{ secrets.REPORTS_TOKEN }}
+          ref: threshold-study-results
+          path: private-output
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare private snapshots
+        run: |
+          mkdir -p private-input
+          git -C private-output fetch -q origin e4ae36ad6c8a1e12ea237d3ac03ebc4003651f28 b90d5b159e87e643459884d559234a235995b955 4f31e0e9334bdf0d49c876cf9af1ca4106bd1634 > /dev/null 2>&1
+          git -C private-output show e4ae36ad6c8a1e12ea237d3ac03ebc4003651f28:report.json > private-input/report.json
+          git -C private-output show b90d5b159e87e643459884d559234a235995b955:bench.json > private-input/bench.json
+          git -C private-output config user.name 'threshold-replay'
+          git -C private-output config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Install replay and inference dependencies
+        run: |
+          date +%s > /tmp/threshold-start
+          python -m pip install -q 'requests>=2.32,<3' 'pillow>=11,<13' beautifulsoup4
+      - name: Replay exact saved scores and checkpoint
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: python tools/threshold-study/replay.py replay
+      - name: Prepare bounded fresh scoring
+        id: inference
+        run: |
+          mkdir -p models
+          timeout 300 bash -e -c '
+            python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchvision==0.21.0 &
+            torch_pid=$!
+            npm install --no-save --no-audit --no-fund @huggingface/transformers@3.7.1 &
+            npm_pid=$!
+            python -m pip install -q mediapipe==0.10.21 "numpy<2" transformers==4.51.3
+            wait "$torch_pid"
+            wait "$npm_pid"
+            curl --retry 2 -fsSL https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0/resolve/2c3b3e2fc45b9fddf8ef8ad03a63ca874458add6/efficientdet_lite0_float32.tflite -o models/object.tflite
+            curl --retry 2 -fsSL https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Short-Range/resolve/1ab2d0325e858c9aa0bbf89e85a759ec7e394f25/blaze_face_short_range.tflite -o models/face.tflite
+          ' && echo 'ready=1' >> "$GITHUB_OUTPUT" || echo 'ready=0' >> "$GITHUB_OUTPUT"
+          if timeout 75 python -c 'from huggingface_hub import snapshot_download; snapshot_download("IDEA-Research/grounding-dino-tiny", revision="a2bb814dd30d776dcf7e30523b00659f4f141c71", allow_patterns=["*.json","*.safetensors","vocab.txt"], local_dir="models/dino")'; then
+            echo 'dino_ready=1' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Score selected images and prepare offline review
+        env:
+          INFERENCE_READY: ${{ steps.inference.outputs.ready }}
+          DINO_READY: ${{ steps.inference.outputs.dino_ready }}
+          OMP_NUM_THREADS: '4'
+        run: python tools/threshold-study/replay.py finish
