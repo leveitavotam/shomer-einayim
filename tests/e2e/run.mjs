@@ -4,6 +4,7 @@
 // דורש: Chrome / Chrome for Testing (שמאפשר --load-extension), playwright-core, python3 + Pillow.
 
 import http from 'node:http';
+import https from 'node:https';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -69,6 +70,32 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
+// מסמכי HTTPS מקומיים עם שמות הספקים, ללא בקשות לספקים או כניסה לחשבון.
+const cert = path.join(tmp, 'compat-cert.pem');
+const key = path.join(tmp, 'compat-key.pem');
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+  '-subj', '/CN=browser-compatibility-test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+const compatServer = https.createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req, res) => {
+  const { pathname } = new URL(req.url, 'https://test.example');
+  if (pathname.endsWith('/fixture.png')) {
+    res.writeHead(200, { 'content-type': 'image/png' });
+    res.end(readFileSync(path.join(fixtures, 'red.png')));
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  if (pathname.startsWith('/mail/')) {
+    res.end(`<div class="G-atb" role="toolbar">
+      <button id="archive" aria-label="Archive" style="background-image:url(fixture.png)"></button>
+      <button id="text-action" aria-label="Visible action">Visible action</button>
+      </div><article class="a3s"><div class="G-atb"><button id="mail-body" aria-label="Mail content"></button></div></article>
+      <img id="mail-image" width="160" height="120" src="fixture.png">`);
+    return;
+  }
+  res.end('<img id="challenge" width="160" height="120" src="fixture.png">');
+});
+await new Promise((resolve) => compatServer.listen(0, '127.0.0.1', resolve));
+const compatOrigin = (host) => `https://${host}:${compatServer.address().port}`;
+
 // ---- כרום
 const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
   executablePath: chromePath,
@@ -79,7 +106,8 @@ const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
     `--load-extension=${ext}`,
     '--no-sandbox',
     '--no-first-run',
-    '--host-resolver-rules=MAP adult-test.example 127.0.0.1, MAP normal-test.example 127.0.0.1, MAP normal2-test.example 127.0.0.1, MAP xxx-test.example 127.0.0.1, MAP personal-block.example 127.0.0.1, MAP www.google.com 127.0.0.1'
+    '--ignore-certificate-errors',
+    '--host-resolver-rules=MAP adult-test.example 127.0.0.1, MAP normal-test.example 127.0.0.1, MAP normal2-test.example 127.0.0.1, MAP xxx-test.example 127.0.0.1, MAP personal-block.example 127.0.0.1, MAP www.google.com 127.0.0.1, MAP newassets.hcaptcha.com 127.0.0.1, MAP challenges.cloudflare.com 127.0.0.1, MAP mail.google.com 127.0.0.1'
   ],
   viewport: { width: 1300, height: 1000 }
 });
@@ -162,6 +190,57 @@ try {
   }
 
   if (shot) await page.screenshot({ path: shot, fullPage: false });
+
+  // G15/G16: הסינון פעיל ב-Gmail ובדף המארח, והאתגר נשאר מוצג בתוך מסגרת הספק.
+  {
+    const gmail = await ctx.newPage();
+    await gmail.goto(compatOrigin('mail.google.com') + '/mail/u/0/');
+    await gmail.locator('#archive[data-shomer-gmail-label="Archive"]').waitFor();
+    const labels = await gmail.evaluate(() => ({
+      archive: getComputedStyle(document.querySelector('#archive'), '::after').content,
+      background: getComputedStyle(document.querySelector('#archive')).backgroundImage,
+      text: document.querySelector('#text-action').hasAttribute('data-shomer-gmail-label'),
+      body: document.querySelector('#mail-body').hasAttribute('data-shomer-gmail-label')
+    }));
+    if (labels.archive !== '"Archive"' || labels.background !== 'none' || labels.text || labels.body) {
+      failures++; console.log('✗ Gmail toolbar scope', labels);
+    }
+    await gmail.locator('#archive').evaluate((el) => el.setAttribute('aria-label', 'Move'));
+    await gmail.locator('#archive[data-shomer-gmail-label="Move"]').waitFor();
+    await gmail.waitForFunction(() => document.querySelector('#mail-image').hasAttribute('data-shomer-ph') &&
+      (document.querySelector('#mail-image').getAttribute('title') || '').includes('דמות אדם'));
+    console.log('G15: Gmail labels visible, update dynamically; mail image blocked');
+    await gmail.close();
+
+    const cases = [
+      ['www.google.com', '/recaptcha/api2/anchor'],
+      ['newassets.hcaptcha.com', '/captcha/v1/hcaptcha.html'],
+      ['challenges.cloudflare.com', '/cdn-cgi/challenge-platform/test'],
+      ['www.google.com', '/recaptcha-lookalike/test']
+    ];
+    for (const [i, [host, route]] of cases.entries()) {
+      await page.evaluate(({ id, url }) => {
+        const frame = document.createElement('iframe');
+        frame.id = id;
+        frame.src = url;
+        document.body.prepend(frame);
+      }, { id: 'challenge-' + i, url: compatOrigin(host) + route });
+      const frame = page.frameLocator('#challenge-' + i);
+      if (i === cases.length - 1) {
+        await frame.locator('#challenge[data-shomer-ph][title*="דמות אדם"]').waitFor();
+      } else {
+        await frame.locator('#challenge').waitFor();
+        const shown = await frame.locator('#challenge').evaluate(async (img) => {
+          await img.decode().catch(() => {});
+          return img.naturalWidth > 0 && getComputedStyle(img).visibility === 'visible' &&
+            getComputedStyle(img).opacity === '1' && img.getAttribute('src') === 'fixture.png';
+        });
+        if (!shown) { failures++; console.log('✗ CAPTCHA frame', host); }
+      }
+      await page.locator('#challenge-' + i).evaluate((el) => el.remove());
+    }
+    console.log('G16: CAPTCHA frame visibility and ordinary-path filtering checked');
+  }
 
   // דף לשונית חדשה + הגדרת הצעות החיפוש
   const status = await sw.evaluate(async () => {
@@ -410,6 +489,7 @@ try {
 } finally {
   await ctx.close();
   server.close();
+  compatServer.close();
   rmSync(tmp, { recursive: true, force: true });
 }
 

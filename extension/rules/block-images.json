@@ -2,9 +2,66 @@
   {
     "id": 1,
     "priority": 1,
-    "action": { "type": "block" },
+    "action": {
+      "type": "block"
+    },
     "condition": {
-      "resourceTypes": ["image", "object"]
+      "resourceTypes": [
+        "image",
+        "object"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "resourceTypes": [
+        "image"
+      ],
+      "initiatorDomains": [
+        "google.com",
+        "recaptcha.net"
+      ],
+      "regexFilter": "^https://(www\\\\.(google\\\\.com|recaptcha\\\\.net|gstatic\\\\.com))(:[0-9]+)?/recaptcha/",
+      "isUrlFilterCaseSensitive": true
+    }
+  },
+  {
+    "id": 3,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "resourceTypes": [
+        "image"
+      ],
+      "initiatorDomains": [
+        "hcaptcha.com"
+      ],
+      "regexFilter": "^https://(([a-z0-9-]+\\.)?hcaptcha\\.com(:[0-9]+)?/captcha/|imgs[0-9]*\\.hcaptcha\\.com(:[0-9]+)?/)",
+      "isUrlFilterCaseSensitive": true
+    }
+  },
+  {
+    "id": 4,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "resourceTypes": [
+        "image"
+      ],
+      "initiatorDomains": [
+        "challenges.cloudflare.com"
+      ],
+      "regexFilter": "^https://challenges\\\\.cloudflare\\\\.com/cdn-cgi/challenge-platform/",
+      "isUrlFilterCaseSensitive": true
     }
   }
 ]

@@ -33,7 +33,13 @@
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": true,
-      "world": "MAIN"
+      "world": "MAIN",
+      "exclude_matches": [
+        "https://www.google.com/recaptcha/*",
+        "https://www.recaptcha.net/recaptcha/*",
+        "https://*.hcaptcha.com/captcha/*",
+        "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/*"
+      ]
     },
     {
       "matches": [
@@ -51,7 +57,25 @@
       ],
       "run_at": "document_start",
       "all_frames": true,
-      "match_origin_as_fallback": true
+      "match_origin_as_fallback": true,
+      "exclude_matches": [
+        "https://www.google.com/recaptcha/*",
+        "https://www.recaptcha.net/recaptcha/*",
+        "https://*.hcaptcha.com/captcha/*",
+        "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/*"
+      ]
+    },
+    {
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "css": [
+        "content/gmail-toolbar.css"
+      ],
+      "js": [
+        "content/gmail-toolbar.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "declarative_net_request": {

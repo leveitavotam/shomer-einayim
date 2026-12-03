@@ -108,8 +108,25 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return false;
 });
 
+// אותם תחומי URL שבהם ה-manifest אינו מזריק את סקריפטי הסינון.
+const captchaScopes = chrome.runtime.getManifest().content_scripts[0].exclude_matches
+  .map((pattern) => new URL(pattern.slice(0, -1)));
+
+function isCaptchaDocument(url) {
+  let target;
+  try { target = new URL(url); } catch { return false; }
+  return captchaScopes.some(({ protocol, hostname, pathname }) => {
+    const domain = hostname.startsWith('*.') ? hostname.slice(2) : null;
+    const sameHost = domain
+      ? target.hostname === domain || target.hostname.endsWith('.' + domain)
+      : target.hostname === hostname;
+    return target.protocol === protocol && sameHost && target.pathname.startsWith(pathname);
+  });
+}
+
 // שכבת הגנה נוספת: אותו CSS כגיליון ברמת "משתמש".
-chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
+chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
+  if (isCaptchaDocument(url)) return;
   chrome.scripting.insertCSS({
     target: { tabId, frameIds: [frameId] },
     files: ['content/hide.css'],
@@ -121,7 +138,10 @@ async function protectOpenTabs() {
   const tabs = await chrome.tabs.query({});
   for (const tab of tabs) {
     if (!tab.id || !tab.url || !/^(https?|file):/.test(tab.url)) continue;
-    const target = { tabId: tab.id, allFrames: true };
+    const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => []);
+    const frameIds = (frames || []).filter(({ url }) => !isCaptchaDocument(url)).map(({ frameId }) => frameId);
+    if (!frameIds.length) continue;
+    const target = { tabId: tab.id, frameIds };
     chrome.scripting.insertCSS({ target, files: ['content/hide.css'], origin: 'USER' }).catch(() => {});
     chrome.scripting.executeScript({ target, files: ['content/placeholder.js', 'content/content.js', 'content/textfilter-lib.js', 'content/text.js'] }).catch(() => {});
   }

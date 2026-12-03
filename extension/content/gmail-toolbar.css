@@ -1,0 +1,13 @@
+/* טקסט משליטה קיימת; תמונות המקור ממשיכות להיות מסוננות. */
+[data-shomer-gmail-label] {
+  width: auto !important;
+  min-width: max-content !important;
+  padding-inline: 6px !important;
+}
+
+[data-shomer-gmail-label]::after {
+  content: attr(data-shomer-gmail-label);
+  font: 500 12px/1.4 Arial, sans-serif;
+  white-space: nowrap;
+  color: inherit;
+}
