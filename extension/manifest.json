@@ -37,7 +37,8 @@
       "exclude_matches": [
         "https://www.google.com/recaptcha/*",
         "https://www.recaptcha.net/recaptcha/*",
-        "https://*.hcaptcha.com/captcha/*",
+        "https://newassets.hcaptcha.com/captcha/*",
+        "https://assets.hcaptcha.com/captcha/*",
         "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/*"
       ]
     },
@@ -61,7 +62,8 @@
       "exclude_matches": [
         "https://www.google.com/recaptcha/*",
         "https://www.recaptcha.net/recaptcha/*",
-        "https://*.hcaptcha.com/captcha/*",
+        "https://newassets.hcaptcha.com/captcha/*",
+        "https://assets.hcaptcha.com/captcha/*",
         "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/*"
       ]
     },

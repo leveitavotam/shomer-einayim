@@ -115,13 +115,8 @@ const captchaScopes = chrome.runtime.getManifest().content_scripts[0].exclude_ma
 function isCaptchaDocument(url) {
   let target;
   try { target = new URL(url); } catch { return false; }
-  return captchaScopes.some(({ protocol, hostname, pathname }) => {
-    const domain = hostname.startsWith('*.') ? hostname.slice(2) : null;
-    const sameHost = domain
-      ? target.hostname === domain || target.hostname.endsWith('.' + domain)
-      : target.hostname === hostname;
-    return target.protocol === protocol && sameHost && target.pathname.startsWith(pathname);
-  });
+  return captchaScopes.some(({ protocol, hostname, pathname }) =>
+    target.protocol === protocol && target.hostname === hostname && target.pathname.startsWith(pathname));
 }
 
 // שכבת הגנה נוספת: אותו CSS כגיליון ברמת "משתמש".
