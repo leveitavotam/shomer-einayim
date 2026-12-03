@@ -295,7 +295,7 @@ try {
         otherSite: await getRules(url, 'https://example.com')
       };
     }, gmailAsset);
-    if (!ruleIds.original.includes(6) || !ruleIds.otherAsset.includes(1) || !ruleIds.otherSite.includes(1)) {
+    if (!ruleIds.original.includes(13) || !ruleIds.otherAsset.includes(1) || !ruleIds.otherSite.includes(1)) {
       failures++; console.log('✗ Gmail original icon network rule scope', ruleIds);
     }
     await gmail.goto(compatOrigin('mail.google.com') + '/mail/u/0/');

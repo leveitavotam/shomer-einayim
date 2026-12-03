@@ -102,7 +102,7 @@
         "image"
       ],
       "isUrlFilterCaseSensitive": true,
-      "regexFilter": "^https://ssl[.]gstatic[.]com/ui/v1/icons/mail/gm3/1x/(check_box_outline_blank|arrow_drop_down|archive|report|delete|drafts|drive_file_move_outline|refresh|more_vert|chevron_left|chevron_right)_baseline_nv700_20dp[.]png$"
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/check_box_outline_blank_baseline_nv700_20dp.png|"
     }
   },
   {
@@ -119,11 +119,198 @@
         "image"
       ],
       "isUrlFilterCaseSensitive": true,
-      "regexFilter": "^https://www[.]gstatic[.]com/(images/icons/material/system_gm/1x/arrow_drop_down_black_20dp[.]png|inputtools/images/ita_sprite8[.]png)$"
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/arrow_drop_down_baseline_nv700_20dp.png|"
     }
   },
   {
     "id": 8,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/archive_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 9,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/report_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 10,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/delete_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 11,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/drafts_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 12,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/drive_file_move_outline_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 13,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/refresh_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 14,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/more_vert_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 15,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/chevron_left_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 16,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/chevron_right_baseline_nv700_20dp.png|"
+    }
+  },
+  {
+    "id": 17,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://www.gstatic.com/images/icons/material/system_gm/1x/arrow_drop_down_black_20dp.png|"
+    }
+  },
+  {
+    "id": 18,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "mail.google.com"
+      ],
+      "resourceTypes": [
+        "image"
+      ],
+      "isUrlFilterCaseSensitive": true,
+      "urlFilter": "|https://www.gstatic.com/inputtools/images/ita_sprite8.png|"
+    }
+  },
+  {
+    "id": 19,
     "priority": 2,
     "action": {
       "type": "allow"
