@@ -2,7 +2,7 @@ name: Gordon Art misses
 on:
   push:
     branches: [experiment/gordon-art]
-    paths: ['tools/threshold-study/art.py', '.github/workflows/gordon-art.yml']
+    paths: ['tools/threshold-study/art.py', 'tools/threshold-study/art_inventory.py', '.github/workflows/gordon-art.yml']
   workflow_dispatch:
 permissions:
   contents: read

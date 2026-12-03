@@ -5,31 +5,12 @@ from pathlib import Path
 import subprocess
 import time
 
-from bs4 import BeautifulSoup
-from inference import Models, download, public_get
-from replay import GORDON, ROOT, gordon_urls, read, write, urljoin, urlsplit
+from art_inventory import inventory
+from inference import Models, download
+from replay import ROOT, read, write
 
 OUT = ROOT / "gordon-art-study"
 DEADLINE = time.monotonic() + 22 * 60
-
-
-def discover():
-    urls = gordon_urls()
-    for page in range(1, 7):
-        try:
-            address = GORDON if page == 1 else f"{GORDON}page/{page}/"
-            soup = BeautifulSoup(public_get(address, 4_000_000), "html.parser")
-            for image in soup.select(".product img, img.attachment-woocommerce_thumbnail"):
-                for field in ("data-src", "data-lazy-src", "src", "data-srcset", "srcset"):
-                    value = image.get(field, "").strip()
-                    if value:
-                        url = urljoin(address, value.split(",")[0].split()[0])
-                        if urlsplit(url).hostname in {"gordonart.co.il", "www.gordonart.co.il"} and "/uploads/" in url:
-                            urls.append(url)
-                            break
-        except Exception:
-            continue
-    return list(dict.fromkeys(urls))[:60]
 
 
 def checkpoint(state):
@@ -46,6 +27,7 @@ def checkpoint(state):
         f"# פספוסי ציורים — Gordon Art\n\n"
         f"- כתובות שנאספו: {len(state['manifest'])}\n- כתובות שטופלו: {len(state['urls'])}\n"
         f"- תמונות ייחודיות שנבדקו: {len(rows)}\n"
+        "- פירוט עמודי המוצר, גלריות, כשלים ועמודים שטרם נבדקו נמצא ב־coverage.json.\n"
         f"- תמונות שהדרגה המקילה הציגה: {sum(r['allowed'] for r in rows)}\n"
         f"- חשדות לפי Grounding DINO: {sum(r['dino']['status'] == 'person' for r in candidates)}\n"
         f"- זיהויים גבוליים: {sum(r['dino']['status'] == 'uncertain' for r in candidates)}\n"
@@ -71,8 +53,12 @@ def checkpoint(state):
 def main():
     OUT.mkdir(exist_ok=True)
     state = read(OUT / "state.json", {"manifest": [], "urls": {}, "scores": {}})
-    if not state["manifest"]:
-        state["manifest"] = discover()
+    coverage_path = OUT / "coverage.json"
+    coverage = read(coverage_path)
+    if not coverage or any(item["status"] == "pending" for item in coverage["products"].values()):
+        images, coverage = inventory(time.monotonic() + 5 * 60)
+        state["manifest"] = list(dict.fromkeys(state["manifest"] + images))
+        write(coverage_path, coverage)
     checkpoint(state)
     old = read(ROOT / "scores.json", {})
     fresh = read(ROOT / "threshold-replay/state.json", {}).get("scores", {})
