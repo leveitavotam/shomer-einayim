@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
       - name: Install Chrome and extension models
         run: |
-          npm ci --no-audit --no-fund
+          npm install --no-audit --no-fund
           npm run fetch-assets
           npx playwright-core install --with-deps chromium
       - name: Run baseline and candidate on one runner
@@ -42,6 +42,7 @@ jobs:
       - name: Save measurement privately
         if: always()
         run: |
+          if [ ! -d private-output/viewport-perf ]; then exit 0; fi
           git -C private-output add -- viewport-perf
           if ! git -C private-output diff --cached --quiet; then
             git -C private-output -c user.name=viewport-perf -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Benchmark ${{ github.run_id }}"
