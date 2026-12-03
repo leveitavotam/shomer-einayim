@@ -4,7 +4,7 @@ const T = globalThis.__shomerText;
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
-let settings = clone(T.DEFAULTS);
+let settings = T.personalSettings(clone(T.DEFAULTS));
 let site = { enabled: true, block: [], allow: [] };
 let siteReports = [];
 let reports = [];
@@ -16,7 +16,7 @@ function wordsToText(obj) {
   return Object.entries(obj || {}).map(([cat, forms]) => `${cat}: ${forms.join(', ')}`).join('\n');
 }
 function textToWords(text) {
-  const out = {};
+  const out = Object.create(null);
   for (const line of lines(text)) {
     const i = line.indexOf(':');
     const cat = i > 0 ? line.slice(0, i).trim() : 'כללי';
@@ -47,9 +47,10 @@ function readForm() {
 }
 
 async function save(next) {
-  settings = next;
-  T.compile(settings);                       // זורק אם יש ביטוי לא תקין
-  await chrome.storage.local.set({ textFilter: settings });
+  const personal = T.personalSettings(next);
+  T.compile(personal);
+  await chrome.storage.local.set({ textFilter: personal });
+  settings = personal;
   flash($('saved'), 'נשמר ✓');
 }
 
@@ -251,7 +252,7 @@ function renderLogCount() {
   const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [], imageReports: [] });
   renderImageReports(v.imageReports);
   chrome.storage.onChanged.addListener((ch) => { if (ch.imageReports) renderImageReports(ch.imageReports.newValue || []); });
-  if (v.textFilter) settings = v.textFilter;
+  if (v.textFilter) settings = T.personalSettings(v.textFilter);
   if (v.siteFilter) site = { ...site, ...v.siteFilter };
   siteReports = v.siteReports;
   fillSite(); renderSiteReports();
@@ -259,7 +260,7 @@ function renderLogCount() {
   reports = v.textReports;
   logCount = v.textLog.length;
   fill(); renderReports(); renderLogCount();
-  $('save').onclick = () => save(readForm()).catch((e) => { $('saved').textContent = 'שגיאה: ' + e.message; });
+  $('save').onclick = () => save(readForm()).then(fill).catch((e) => { $('saved').textContent = 'שגיאה: ' + e.message; });
   $('reset').onclick = async () => { if (confirm('להחזיר את כל הרשימות לברירת המחדל?')) { await save(clone(T.DEFAULTS)); fill(); } };
   $('export').onclick = doExport;
   $('import').onchange = (e) => e.target.files[0] && doImport(e.target.files[0]);

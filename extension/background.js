@@ -324,7 +324,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(onSearchNav);
 chrome.webNavigation.onHistoryStateUpdated.addListener(onSearchNav);
 chrome.webNavigation.onReferenceFragmentUpdated.addListener(onSearchNav);
 
-// בעדכון גרסה: מילים חדשות מברירת המחדל נוספות גם למי שכבר שמר רשימות משלו
+// בעדכון גרסה: מסירים עותקים ישנים של מילים מובנות מההגדרות האישיות.
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason !== 'update') return;
   try {

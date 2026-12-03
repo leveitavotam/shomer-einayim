@@ -125,16 +125,61 @@
     return `(?<![${HEB}])${PREFIX}${body}(?![${HEB}])`;
   }
 
+  const WORD_LEVELS = ['regular', 'strict'];
+  const wordKey = (word) => word.trim().replace(/\s+/gu, ' ').toLowerCase();
+  const builtInKeys = Object.fromEntries(WORD_LEVELS.map((level) => [
+    level, new Set(Object.values(DEFAULTS.words[level]).flat().map(wordKey))
+  ]));
+
+  // הגדרות ישנות הכילו עותק של המילים המובנות לצד התוספות האישיות.
+  function personalSettings(settings = DEFAULTS) {
+    const words = {};
+    for (const level of WORD_LEVELS) {
+      const entries = Object.entries(settings.words?.[level] || {}).flatMap(([cat, forms]) => {
+        if (!Array.isArray(forms)) return [];
+        const personal = forms.filter((form) => typeof form === 'string' && wordKey(form) &&
+          !builtInKeys[level].has(wordKey(form)));
+        return personal.length ? [[cat, personal]] : [];
+      });
+      words[level] = Object.fromEntries(entries);
+    }
+    return { ...settings, words };
+  }
+
+  const MODELING_TERMS = ['דוגמנית', 'דוגמניות', 'דוגמן', 'דוגמנים', 'דוגמנות'];
+  const MODELING_CUES = ['אופנה', 'צילומים', 'צילומי', 'צילום', 'תמונות', 'תמונת', 'קמפיין', 'קמפיינים',
+    'מסלול', 'תצוגת', 'תצוגה', 'הלבשה תחתונה', 'בגד ים', 'בגדי ים', 'ביקיני'];
+  const modelingTerm = MODELING_TERMS.map(formRegex).join('|');
+  const modelingCue = new RegExp(MODELING_CUES.map(formRegex).join('|'), 'u');
+  const bareModelingQuery = new RegExp('^(?:' + modelingTerm + ')$', 'u');
+
+  function modelingHit(text, group) {
+    for (const m of text.matchAll(new RegExp(modelingTerm, 'gu'))) {
+      const index = m.index;
+      const end = index + m[0].length;
+      const before = text.slice(Math.max(0, index - 55), index).split(/[.!?\n;׃]/u).at(-1);
+      const after = text.slice(end, end + 55).split(/[.!?\n;׃]/u)[0];
+      if (modelingCue.test(before) || modelingCue.test(after) ||
+          (group === 'search' && bareModelingQuery.test(text.trim()))) {
+        return { cat: 'דוגמנות', term: m[0], index, level: 'regular', sense: 'modeling-context' };
+      }
+    }
+    return null;
+  }
+
   /** מכין מבנה התאמה מהגדרות (נקרא פעם אחת, ובכל שינוי הגדרות) */
   function compile(settings) {
     const s = settings || DEFAULTS;
+    const personal = personalSettings(s);
     const lists = {};
-    for (const level of ['regular', 'strict']) {
-      lists[level] = [];
-      for (const [cat, forms] of Object.entries((s.words && s.words[level]) || {})) {
-        const clean = forms.map((f) => String(f).trim()).filter(Boolean);
-        if (clean.length) lists[level].push({ cat, re: new RegExp(clean.map(formRegex).join('|'), 'iu') });
+    for (const level of WORD_LEVELS) {
+      const entries = new Map(Object.entries(DEFAULTS.words[level]));
+      for (const [cat, forms] of Object.entries(personal.words[level])) {
+        entries.set(cat, [...(entries.get(cat) || []), ...forms]);
       }
+      lists[level] = Array.from(entries, ([cat, forms]) => ({
+        cat, re: new RegExp(forms.map(formRegex).join('|'), 'iu')
+      }));
     }
     const ambiguous = AMBIGUOUS.map((a) => ({
       ...a,
@@ -152,7 +197,7 @@
       // מסנן מהיר: אם אף מילה לא מופיעה – לא צריך שום בדיקה נוספת
       ambiguous,
       any: new RegExp([...lists.regular, ...lists.strict].map((l) => l.re.source)
-        .concat(ambiguous.map((a) => a.re.source)).join('|') || '(?!)', 'iu')
+        .concat(ambiguous.map((a) => a.re.source), modelingTerm).join('|') || '(?!)', 'iu')
     };
   }
 
@@ -249,6 +294,7 @@
       }
       if (hit) break;
     }
+    if (!hit) hit = modelingHit(text, group);
     let otherSense = null;
     if (!hit) {
       const ah = ambiguousHit(text, c);
@@ -297,16 +343,18 @@
 
   /** מיזוג רשימות בייבוא: איחוד בלי כפילויות */
   function mergeSettings(base, incoming) {
-    const out = JSON.parse(JSON.stringify(base));
+    const out = JSON.parse(JSON.stringify(personalSettings(base)));
     const uniq = (a) => Array.from(new Set(a.map((x) => String(x).trim()).filter(Boolean)));
     if (incoming.sites) for (const k of ['torah', 'haredi', 'general']) out.sites[k] = uniq([...(out.sites[k] || []), ...(incoming.sites[k] || [])]);
-    if (incoming.words) for (const lv of ['regular', 'strict']) {
-      out.words[lv] = out.words[lv] || {};
-      for (const [cat, forms] of Object.entries(incoming.words[lv] || {})) out.words[lv][cat] = uniq([...(out.words[lv][cat] || []), ...forms]);
+    const importedWords = personalSettings(incoming).words;
+    for (const lv of WORD_LEVELS) {
+      const entries = new Map(Object.entries(out.words[lv]));
+      for (const [cat, forms] of Object.entries(importedWords[lv])) entries.set(cat, uniq([...(entries.get(cat) || []), ...forms]));
+      out.words[lv] = Object.fromEntries(entries);
     }
     if (incoming.exceptions) out.exceptions = uniq([...(out.exceptions || []), ...incoming.exceptions]);
     return out;
   }
 
-  globalThis.__shomerText = { DEFAULTS, compile, decide, decideQuery, searchQuery, siteGroup, torahScore, mergeSettings };
+  globalThis.__shomerText = { DEFAULTS, compile, decide, decideQuery, searchQuery, siteGroup, torahScore, mergeSettings, personalSettings };
 })();

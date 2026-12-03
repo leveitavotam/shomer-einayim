@@ -430,6 +430,7 @@ try {
   vm.runInContext(readFileSync(path.join(root, 'extension/content/textfilter-lib.js'), 'utf8'), vmctx);
   const tset = JSON.parse(JSON.stringify(vmctx.__shomerText.DEFAULTS));
   tset.sites.general.push('127.0.0.1');
+  tset.words.regular['אישי'] = ['ביטוי אישי לבדיקה'];
   await sw.evaluate(async (s) => { await chrome.storage.local.set({ textFilter: s, textReports: [], textLog: [] }); }, tset);
   const news = await ctx.newPage();
   await news.goto(base + 'news.html');
@@ -463,6 +464,17 @@ try {
   await opt.waitForTimeout(800);
   const optText = await opt.evaluate(() => document.getElementById('reports').textContent);
   if (!optText.includes('נעצר חשוד')) { failures++; console.log('✗ options shows report'); } else console.log('✓ options shows report');
+  const regularWords = await opt.locator('#words-regular').inputValue();
+  const strictWords = await opt.locator('#words-strict').inputValue();
+  if (regularWords !== 'אישי: ביטוי אישי לבדיקה' || strictWords !== '') {
+    failures++; console.log('✗ settings expose built-in words or omit personal words', { regularWords, strictWords });
+  }
+  await opt.locator('#save').click();
+  await opt.locator('#saved').filter({ hasText: 'נשמר' }).waitFor();
+  const storedWords = await sw.evaluate(async () => (await chrome.storage.local.get('textFilter')).textFilter.words);
+  if (Object.keys(storedWords.regular).length !== 1 || Object.keys(storedWords.strict).length !== 0) {
+    failures++; console.log('✗ saved settings contain built-in words');
+  } else console.log('✓ options show and save personal words only');
   const logLen = await sw.evaluate(async () => (await chrome.storage.local.get({ textLog: [] })).textLog.length);
   if (logLen < 4) { failures++; console.log('✗ text log', logLen); } else console.log(`✓ text log (${logLen} entries, incl. exempt)`);
   if (shot) await opt.screenshot({ path: shot.replace(/\.png$/, '-options.png'), fullPage: true });

@@ -125,3 +125,35 @@ test('English words are whole-word and case-insensitive on strict sites', () => 
   // באתר רגיל (לא חדשות כלליות ולא מנוע חיפוש) הרשימה המחמירה לא פועלת
   assert.equal(T.decide('Watch PORN online', 'example.com', C).action, 'none');
 });
+
+test('built-in words stay active independently of personal settings and imports', () => {
+  const legacy = {
+    ...T.DEFAULTS,
+    words: {
+      regular: { 'פשיעה מינית': ['אונס', 'ביטוי אישי לבדיקה'] },
+      strict: { 'תוכן מיני (אנגלית)': [' PORN '] }
+    }
+  };
+  const personal = T.personalSettings(legacy);
+  assert.equal(JSON.stringify(personal.words), JSON.stringify({
+    regular: { 'פשיעה מינית': ['ביטוי אישי לבדיקה'] },
+    strict: {}
+  }));
+  const compiled = T.compile(T.mergeSettings(personal, T.DEFAULTS));
+  assert.equal(T.decide('נעצר חשוד באונס', 'example.com', compiled).action, 'hide');
+  assert.equal(T.decide('זה ביטוי אישי לבדיקה', 'example.com', compiled).action, 'hide');
+  assert.equal(T.decideQuery('porn', compiled).action, 'hide');
+});
+
+test('modeling terms are blocked in visual or fashion contexts, preserving neutral text and exceptions', () => {
+  for (const text of ['הדוגמניות השתתפו בצילומי אופנה', 'קמפיין חדש עם דוגמנית מפורסמת', 'התמונות של הדוגמנים פורסמו', 'תצוגת דוגמנות הערב']) {
+    assert.equal(T.decide(text, 'example.com', C).action, 'hide', text);
+  }
+  for (const text of ['דוגמאות למבחן במתמטיקה', 'מחקר על תנאי העסקה של דוגמניות', 'צילומים מהטיול. בדיון עסקו בזכויות דוגמניות']) {
+    assert.equal(T.decide(text, 'example.com', C).action, 'none', text);
+  }
+  assert.equal(T.decideQuery('דוגמניות', C).action, 'hide');
+  assert.equal(T.decideQuery('זכויות דוגמניות', C).action, 'none');
+  const exceptions = T.compile({ ...T.DEFAULTS, exceptions: ['דוגמניות בצילומי אופנה במסגרת המחקר'] });
+  assert.equal(T.decide('דוגמניות בצילומי אופנה במסגרת המחקר', 'example.com', exceptions).action, 'exempt');
+});
