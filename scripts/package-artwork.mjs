@@ -10,4 +10,4 @@ await copyFile(path.join(modelDirectory, 'tinyclip8m_int8.onnx'), 'extension/mod
 for (const file of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
   await copyFile(path.join(runtimeDirectory, 'dist', file), path.join('extension/vendor/ort', file));
 }
-await copyFile(path.join(runtimeDirectory, 'LICENSE'), 'extension/vendor/ort/LICENSE');
+await copyFile(new URL('./licenses/onnxruntime.txt', import.meta.url), 'extension/vendor/ort/LICENSE');
