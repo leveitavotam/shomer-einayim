@@ -82,7 +82,7 @@ const gmailAsset = 'https://ssl.gstatic.com/ui/v1/icons/mail/gm3/1x/refresh_base
 let gmailAssetRequests = 0;
 const compatServer = https.createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req, res) => {
   const { pathname } = new URL(req.url, 'https://test.example');
-  if (req.headers.host === 'ssl.gstatic.com' && pathname === new URL(gmailAsset).pathname) {
+  if (req.headers.host?.split(':')[0] === 'ssl.gstatic.com' && pathname === new URL(gmailAsset).pathname) {
     gmailAssetRequests++;
     res.writeHead(200, { 'content-type': 'image/png' });
     res.end(readFileSync(path.join(fixtures, 'gray.png')));
@@ -286,9 +286,11 @@ try {
   // G15/G16: הסינון פעיל ב-Gmail ובדף המארח, והאתגר נשאר מוצג בתוך מסגרת הספק.
   {
     const gmail = await ctx.newPage();
+    const assetResponse = gmail.waitForResponse((response) => response.url() === gmailAsset && response.ok(), { timeout: 10000 });
     await gmail.goto(compatOrigin('mail.google.com') + '/mail/u/0/');
     await gmail.locator('#archive[data-shomer-gmail-icon="⇩"]').waitFor();
     await gmail.locator('#gmail-original[data-shomer-gmail-native-icon]').waitFor();
+    await assetResponse;
     await gmail.waitForFunction(() => document.querySelector('#gmail-spacer').naturalWidth === 1);
     await gmail.locator('#gmail-help svg[data-shomer-ok]').waitFor();
     await gmail.locator('#gmail-help:not([data-shomer-gmail-icon])').waitFor();
