@@ -1,0 +1,49 @@
+name: Image scheduling benchmark
+on:
+  push:
+    branches: [experiment/viewport-perf]
+    paths: ['tools/viewport-perf/**', '.github/workflows/viewport-perf.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: viewport-perf
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: leveitavotam/shomer-einayim-reports
+          ref: viewport-perf
+          token: ${{ secrets.REPORTS_TOKEN }}
+          path: private-output
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chrome and extension models
+        run: |
+          npm ci --no-audit --no-fund
+          npm run fetch-assets
+          npx playwright-core install --with-deps chromium
+      - name: Run baseline and candidate on one runner
+        env:
+          OMP_NUM_THREADS: '4'
+          REGRESSION_SCORES: ${{ runner.temp }}/viewport-regression-scores.json
+        run: |
+          mkdir -p private-output/viewport-perf
+          (git -C private-output fetch -q origin threshold-study-results && git -C private-output show FETCH_HEAD:threshold-replay/scores.json) > "$REGRESSION_SCORES" 2>/dev/null || true
+          node tools/viewport-perf/run.mjs > private-output/viewport-perf/latest.json 2> private-output/viewport-perf/diagnostics.log
+      - name: Save measurement privately
+        if: always()
+        run: |
+          git -C private-output add -- viewport-perf
+          if ! git -C private-output diff --cached --quiet; then
+            git -C private-output -c user.name=viewport-perf -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Benchmark ${{ github.run_id }}"
+            git -C private-output push -q origin HEAD:refs/heads/viewport-perf
+          fi
