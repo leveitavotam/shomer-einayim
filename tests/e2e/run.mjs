@@ -652,6 +652,42 @@ try {
   } else console.log(`✓ diag log (det ${JSON.stringify(dred.det.slice(0, 2))}, verdicts unchanged${dblue ? ', face entry ok' : ''})`);
   await sw.evaluate(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'diag', detail: false }));
   await dpage.close();
+
+  // D54: ערך מעל תקרת הריליס, חיווי גלוי וסימון של דוגמה.
+  await opt.locator('#threshold-enabled').check();
+  await opt.locator('#threshold-person').fill('0.50');
+  await opt.locator('#threshold-face').fill('0.85');
+  await opt.locator('#threshold-form button[type="submit"]').click();
+  await opt.locator('#threshold-status').filter({ hasText: 'נשמר' }).waitFor();
+  const experimentPage = await ctx.newPage();
+  await experimentPage.goto(base + '?threshold-test');
+  const footer = experimentPage.locator('#low + [data-shomer-threshold-badge]');
+  await footer.filter({ hasText: 'אדם 20.0% / סף 50.0% · פנים 0.0% / סף 85.0%' }).waitFor();
+  await experimentPage.locator('#low').click({ button: 'right' });
+  const marked = await sw.evaluate(async (url) => {
+    const tabs = await chrome.tabs.query({});
+    const target = tabs.find((t) => t.url === url);
+    return chrome.tabs.sendMessage(target.id, { type: 'shomer:labelThresholdImage', label: 'block' });
+  }, experimentPage.url());
+  const report = await opt.evaluate(() => chrome.runtime.sendMessage({ type: 'shomer:thresholdReport' }));
+  const green = report.decisions.find((entry) => entry.url.endsWith('/green.png'));
+  const expected = [false, false, true];
+  if (!marked?.ok || !report.labels.some((entry) => entry.label === 'block' && entry.url.endsWith('/green.png')) ||
+      green?.experiment.thresholds.personScore !== 0.50 ||
+      JSON.stringify(green.experiment.comparisons.map((entry) => entry.shown)) !== JSON.stringify(expected)) {
+    failures++; console.log('✗ manual thresholds, comparisons or label', { marked, green });
+  } else console.log('D54: effective thresholds, visible footer, parallel comparisons and review label');
+  await opt.locator('#threshold-status').evaluate((el) => { el.textContent = ''; });
+  await opt.locator('#threshold-person').fill('0.15');
+  await opt.locator('#threshold-form button[type="submit"]').click();
+  await opt.locator('#threshold-status').filter({ hasText: 'נשמר' }).waitFor();
+  await sw.evaluate(async () => {
+    const settings = (await chrome.storage.local.get('imageThresholdExperiment')).imageThresholdExperiment;
+    if (settings.personScore !== 0.15) throw new Error('Second manual threshold was not saved');
+  });
+  await experimentPage.reload();
+  await experimentPage.locator('#low[data-shomer-ph][title*="דמות אדם"]').waitFor();
+  await experimentPage.close();
 } finally {
   await ctx.close();
   server.close();

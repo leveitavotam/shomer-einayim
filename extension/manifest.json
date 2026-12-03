@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "שומר עיניים",
+  "name": "שומר עיניים – ניסוי ספים",
   "short_name": "Shomer Einayim",
-  "version": "0.10.0",
+  "version": "0.10.0.1",
   "description": "מסתיר את כל התמונות באתרים ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם.",
   "minimum_chrome_version": "116",
   "permissions": [

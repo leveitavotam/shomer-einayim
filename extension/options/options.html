@@ -6,7 +6,20 @@
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <h1>שומר עיניים – סינון טקסט</h1>
+  <h1>שומר עיניים – הגדרות</h1>
+
+  <section class="card">
+    <h2>ניסוי ספי תמונות</h2>
+    <form id="threshold-form">
+      <label class="opt"><input type="checkbox" id="threshold-enabled"> הפעל ספים ידניים באתרי הגלישה</label>
+      <label>סף אדם <input type="number" id="threshold-person" min="0.05" max="1" step="any" value="0.50" required></label>
+      <label>סף פנים <input type="number" id="threshold-face" min="0.05" max="1" step="any" value="0.85" required></label>
+      <button type="submit" class="primary">שמור ספי ניסוי</button>
+      <button type="button" id="threshold-export">ייצא דוח ניסוי</button>
+      <span id="threshold-status" class="ok" role="status"></span>
+    </form>
+    <p class="note">לאחר שמירה, רענן את האתר שבודקים. בצע את הניסוי רק באתרים שבחרת. הדוח נוצר במחשב וכולל כתובות תמונות וסימונים, בלי קובצי תמונה.</p>
+  </section>
 
   <section class="card">
     <label class="opt"><input type="checkbox" id="enabled"> <b>סינון טקסט פעיל</b></label>

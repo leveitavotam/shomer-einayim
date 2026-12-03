@@ -5,7 +5,7 @@
 //  3. בהתקנה – להחיל את הסינון גם על לשוניות שכבר פתוחות.
 
 import { SITE_DEFAULTS, normalizeHost, baseDomain, localDecision, dohBlocked } from './lib/sites.js';
-import { DEFAULT_LEVEL, normalizeLevel, isMoreLenient, levelThresholds } from './lib/policy.js';
+import { DEFAULT_LEVEL, normalizeLevel, isMoreLenient, levelThresholds, experimentThresholds } from './lib/policy.js';
 import './content/textfilter-lib.js';   // מגדיר את globalThis.__shomerText (לחסימת חיפושים, D34)
 const T = globalThis.__shomerText;
 
@@ -98,10 +98,12 @@ async function handleVerify(url, displayPx, page, partition) {
   // גם במצב "חסימה מלאה" פונים למנוע – רק כדי לקבל את מידות התמונה לתמונה החלופית.
   const mode = await getMode();
   const level = await getLevel();
+  const { imageThresholdExperiment } = await chrome.storage.local.get('imageThresholdExperiment');
+  const experiment = experimentThresholds(imageThresholdExperiment);
   await ensureOffscreen();
   await syncBlocklist();          // חובה לפני בדיקה: אחרת תמונה מדווחת עלולה לעבור (fail-closed)
   if (blockedUrls.has(url)) return { ok: false, reason: 'reported' };
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level, partition });
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level, partition, experiment });
   if (res && mode === 'block-all') { res.ok = false; delete res.dataUrl; }   // חגורת ביטחון
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
 }
@@ -112,6 +114,31 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'shomer:setGmailFilters') {
     if (_sender.url !== chrome.runtime.getURL('options/options.html')) return false;
     saveGmailFilters(msg.change).then(sendResponse, (e) => sendResponse({ error: String(e) }));
+    return true;
+  }
+
+  if (msg.type === 'shomer:thresholdReport') {
+    if (_sender.url !== chrome.runtime.getURL('options/options.html')) return false;
+    (async () => {
+      await ensureOffscreen();
+      const [decisions, { imageThresholdExperiment, thresholdLabels = [] }] = await Promise.all([
+        chrome.runtime.sendMessage({ target: 'offscreen', type: 'thresholdLog' }),
+        chrome.storage.local.get(['imageThresholdExperiment', 'thresholdLabels'])
+      ]);
+      return { settings: experimentThresholds(imageThresholdExperiment), decisions, labels: thresholdLabels };
+    })().then(sendResponse, (e) => sendResponse({ error: String(e) }));
+    return true;
+  }
+  if (msg.type === 'shomer:thresholdLabel') {
+    const report = msg.report;
+    if (!report?.experiment || !['show', 'block'].includes(msg.label)) return false;
+    thresholdLabelsQueue = thresholdLabelsQueue.catch(() => {}).then(async () => {
+      const { thresholdLabels = [] } = await chrome.storage.local.get('thresholdLabels');
+      const url = typeof report.url === 'string' && /^https?:/.test(report.url) ? report.url.slice(0, 1000) : '';
+      const entry = { t: Date.now(), url, page: _sender.url, label: msg.label, experiment: report.experiment };
+      await chrome.storage.local.set({ thresholdLabels: [...thresholdLabels, entry].slice(-1000) });
+    });
+    thresholdLabelsQueue.then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
 
@@ -388,9 +415,17 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 // ======================================================================= דיווח על פספוס (D42)
 // קליק ימני על תמונה ← "הייתה צריכה להיחסם". סקריפט התוכן יודע איזו תמונה (הכתובת המקורית, הציונים),
 // מחליף אותה מיד בתמונה חלופית ושולח לכאן את הדיווח. כאן: שמירה מקומית + רשימת חסימה.
+let thresholdLabelsQueue = Promise.resolve();
+const EXPERIMENT_MENU = 'shomer-threshold-experiment';
 const MENU_ID = 'shomer-report-miss';
 function createMenu() {
   chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: EXPERIMENT_MENU, title: 'ניסוי ספים: סימון תמונה', contexts: ['image'] }, () => {
+      if (chrome.runtime.lastError) return;
+      for (const [key, title] of [['show', 'צריכה להופיע'], ['block', 'צריכה להיחסם']]) {
+        chrome.contextMenus.create({ id: EXPERIMENT_MENU + '-' + key, parentId: EXPERIMENT_MENU, title, contexts: ['image'] }, () => void chrome.runtime.lastError);
+      }
+    });
     chrome.contextMenus.create({ id: MENU_ID, title: 'שומר עיניים: התמונה הזו הייתה צריכה להיחסם', contexts: ['image'] }, () => void chrome.runtime.lastError);
   });
 }
@@ -398,7 +433,13 @@ chrome.runtime.onInstalled.addListener(createMenu);
 chrome.runtime.onStartup.addListener(createMenu);
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== MENU_ID || !tab || tab.id == null) return;
+  if (tab?.id == null) return;
+  if (info.menuItemId === EXPERIMENT_MENU + '-show' || info.menuItemId === EXPERIMENT_MENU + '-block') {
+    const label = info.menuItemId.slice(EXPERIMENT_MENU.length + 1);
+    chrome.tabs.sendMessage(tab.id, { type: 'shomer:labelThresholdImage', label }, { frameId: info.frameId || 0 }).catch(() => {});
+    return;
+  }
+  if (info.menuItemId !== MENU_ID) return;
   chrome.tabs.sendMessage(tab.id, { type: 'shomer:reportMiss' }, { frameId: info.frameId || 0 }).catch(() => {});
 });
 

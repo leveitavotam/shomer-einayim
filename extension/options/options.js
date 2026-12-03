@@ -268,6 +268,44 @@ async function changeGmailFilter(key, input) {
   }
 }
 
+async function initThresholdExperiment() {
+  const { imageThresholdExperiment } = await chrome.storage.local.get('imageThresholdExperiment');
+  $('threshold-enabled').checked = imageThresholdExperiment?.enabled === true;
+  $('threshold-person').value = imageThresholdExperiment?.personScore ?? 0.50;
+  $('threshold-face').value = imageThresholdExperiment?.faceScore ?? 0.85;
+  $('threshold-form').onsubmit = async (event) => {
+    event.preventDefault();
+    const imageThresholdExperiment = {
+      enabled: $('threshold-enabled').checked,
+      personScore: $('threshold-person').valueAsNumber,
+      faceScore: $('threshold-face').valueAsNumber
+    };
+    try {
+      await chrome.storage.local.set({ imageThresholdExperiment });
+      $('threshold-status').textContent = 'נשמר · יש לרענן את אתר הבדיקה';
+    } catch (_) {
+      $('threshold-status').textContent = 'שמירת ספי הניסוי נכשלה';
+    }
+  };
+  $('threshold-export').onclick = async () => {
+    try {
+      const report = await chrome.runtime.sendMessage({ type: 'shomer:thresholdReport' });
+      if (!report || report.error) throw new Error(report?.error);
+      const data = { app: 'shomer-einayim', kind: 'image-threshold-experiment', exportedAt: new Date().toISOString(), ...report };
+      const href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = 'shomer-thresholds-' + new Date().toISOString().slice(0, 10) + '.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(href), 5000);
+      $('threshold-status').textContent = `יוצאו ${report.decisions.length} החלטות ו-${report.labels.length} סימונים`;
+    } catch (_) {
+      $('threshold-status').textContent = 'ייצוא דוח הניסוי נכשל';
+    }
+  };
+}
+initThresholdExperiment().catch(() => { $('threshold-status').textContent = 'טעינת הגדרות הניסוי נכשלה'; });
+
 // ---------------------------------------------------------------- אתחול
 (async () => {
   const v = await chrome.storage.local.get({ textFilter: null, textReports: [], textLog: [], siteFilter: null, siteReports: [], imageReports: [], gmailFilters: {} });

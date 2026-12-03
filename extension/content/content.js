@@ -141,7 +141,32 @@ html[data-shomer-site-pending] {
     if (!el.hasAttribute(OK_ATTR)) el.setAttribute(OK_ATTR, '');
   }
 
+  const thresholdBadges = new WeakMap();
+
+  function clearThresholdBadge(el) {
+    thresholdBadges.get(el)?.remove();
+    thresholdBadges.delete(el);
+  }
+
+  function thresholdBadge(img, experiment) {
+    const badge = document.createElement('span');
+    badge.setAttribute('data-shomer-threshold-badge', '');
+    badge.dir = 'rtl';
+    badge.style.cssText = 'display:block;font:12px/1.4 system-ui,sans-serif;color:#fff;background:#263238;padding:2px 5px;overflow-wrap:anywhere';
+    const percent = (value) => (value * 100).toFixed(1) + '%';
+    const { thresholds, pmax, fmax, bypass } = experiment;
+    const person = percent(thresholds.personScore);
+    const face = percent(thresholds.faceScore);
+    badge.textContent = bypass
+      ? `תמונה זעירה · ספים: אדם ${person} · פנים ${face}`
+      : `אדם ${percent(pmax)} / סף ${person} · פנים ${percent(fmax)} / סף ${face}`;
+    const anchor = img.parentElement?.tagName === 'PICTURE' ? img.parentElement : img;
+    anchor.after(badge);
+    thresholdBadges.set(img, badge);
+  }
+
   function revoke(el) {
+    clearThresholdBadge(el);
     approved.delete(el);
     if (el.hasAttribute(OK_ATTR)) el.removeAttribute(OK_ATTR);
     if (el.hasAttribute('data-shomer-relaxed')) el.removeAttribute('data-shomer-relaxed');
@@ -279,7 +304,7 @@ html[data-shomer-site-pending] {
     }, () => {});
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
-      if (ch.imageLevel || ch.mode || ch.imageBlock) invalidateImageCache();
+      if (ch.imageLevel || ch.mode || ch.imageBlock || ch.imageThresholdExperiment) invalidateImageCache();
       if (gmail && ch.gmailFilters) setGmailImages(ch.gmailFilters.newValue?.images !== false);
       if (ch.debug) debugMode = ch.debug.newValue !== false;
       if (ch.markApproved) setMark(ch.markApproved.newValue !== false);
@@ -449,7 +474,8 @@ html[data-shomer-site-pending] {
       pin(img, res.dataUrl, 'img');
       imgMeta.set(img, { url, displayPx, res: { ...res, dataUrl: undefined } });
       if (res.relaxed) img.setAttribute('data-shomer-relaxed', '');
-      if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
+      if (res.experiment) thresholdBadge(img, res.experiment);
+      else if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
         img.setAttribute('title', 'שומר עיניים: ' + approvedText(res));
         img.setAttribute('data-shomer-title', '');
       }
@@ -459,6 +485,7 @@ html[data-shomer-site-pending] {
       if (!(w > 0 && h > 0)) [w, h] = attrSize(img);
       const note = debugMode ? reasonText(res) : '';
       pin(img, globalThis.__shomerPlaceholder(w, h, { kind: 'blocked', note }), 'placeholder');
+      if (res?.experiment) imgMeta.set(img, { url, displayPx, res });
       // הסיבה מופיעה כשמרחפים מעל התמונה החלופית (לאבחון)
       if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
         img.setAttribute('title', 'שומר עיניים: ' + reasonText(res));
@@ -470,6 +497,7 @@ html[data-shomer-site-pending] {
   const ORIGINAL_ATTRIBUTES = ['src', 'srcset', 'sizes'];
 
   function pin(img, src, kind) {
+    clearThresholdBadge(img);
     const parent = img.parentElement;
     const sources = parent?.tagName === 'PICTURE' ? parent.querySelectorAll(':scope > source[srcset]') : [];
     if (gmail && !isStillPinned(img)) {
@@ -638,6 +666,11 @@ html[data-shomer-site-pending] {
         const svg = svgOwner(t);
         if (svg) onSvgChanged(svg);
       } else if (m.type === 'childList') {
+        for (const n of m.removedNodes) {
+          if (n.nodeType !== 1 || n.isConnected) continue;
+          clearThresholdBadge(n);
+          for (const img of n.querySelectorAll('img')) clearThresholdBadge(img);
+        }
         for (const n of m.addedNodes) {
           if (n.nodeType === 1) {
             const svg = n.localName !== 'svg' ? svgOwner(n) : (n.parentElement && svgOwner(n.parentElement));
@@ -792,6 +825,14 @@ html[data-shomer-site-pending] {
 
   try {
     chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
+      if (msg?.type === 'shomer:labelThresholdImage') {
+        const img = lastCtx;
+        const meta = img && imgMeta.get(img);
+        if (!meta?.res.experiment || !isStillPinned(img)) return false;
+        chrome.runtime.sendMessage({ type: 'shomer:thresholdLabel', label: msg.label,
+          report: { url: meta.url, experiment: meta.res.experiment } }).then(sendResponse, () => sendResponse({ ok: false }));
+        return true;
+      }
       if (!msg || msg.type !== 'shomer:reportMiss') return false;
       sendResponse(reportMiss());
       return false;

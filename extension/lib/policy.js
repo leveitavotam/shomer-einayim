@@ -110,7 +110,17 @@ export function tilesFor(w, h, displayPx = 0) {
  * @param {{personScore:number, faceScore:number}} thr ספי הדרגה
  */
 export function decide(found, thr = LEVELS[DEFAULT_LEVEL]) {
-  const t = clampPolicy(thr);
+  return compareThresholds(found, clampPolicy(thr));
+}
+
+export function experimentThresholds(value) {
+  const valid = (n) => typeof n === 'number' && Number.isFinite(n) && n >= DETECTOR_FLOOR && n <= 1;
+  return value?.enabled !== false && valid(value?.personScore) && valid(value?.faceScore)
+    ? { personScore: value.personScore, faceScore: value.faceScore } : null;
+}
+
+// Only the explicitly enabled experiment calls this with unclamped thresholds.
+export function compareThresholds(found, t) {
   const p = typeof found.maxPerson === 'number' ? found.maxPerson : (found.persons > 0 ? 1 : 0);
   const f = typeof found.maxFace === 'number' ? found.maxFace : (found.faces > 0 ? 1 : 0);
   if (p >= t.personScore) return { ok: false, reason: 'person', score: p };
