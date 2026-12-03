@@ -96,7 +96,7 @@ html[data-shomer-site-pending] {
   let imageCacheBytes = 0;
   let imagePolicyRevision = 0;
   let pendingReport = null;
-  const CACHEABLE_BLOCKS = new Set(['person', 'face', 'animated', 'unknown-format']);
+  const CACHEABLE_BLOCKS = new Set(['artwork', 'person', 'face', 'animated', 'unknown-format']);
 
   function invalidateImageCache() {
     imagePolicyRevision++;
@@ -104,9 +104,17 @@ html[data-shomer-site-pending] {
     imageCacheBytes = 0;
   }
 
-  function cacheKey(url, displayPx) {
+  function isArtwork(img) {
+    if (location.protocol !== 'https:' || !['gordonart.co.il', 'www.gordonart.co.il'].includes(location.hostname)) return false;
+    const gallery = img.closest('.woocommerce-product-gallery, .product-gallery');
+    if (gallery) return true;
+    return location.pathname.startsWith('/product-category/') &&
+      !!img.closest('.products .product');
+  }
+
+  function cacheKey(url, displayPx, artwork) {
     // אותו מקור ואותו גודל תצוגה. מקורות מקומיים ודינמיים נבדקים במסלול הרגיל.
-    return /^https?:\/\//.test(url) ? `${displayPx}|${url}` : null;
+    return /^https?:\/\//.test(url) ? `${displayPx}|${artwork ? 1 : 0}|${url}` : null;
   }
 
   function cachedImage(key) {
@@ -168,10 +176,10 @@ html[data-shomer-site-pending] {
     });
   }
 
-  async function verify(url, displayPx = 0) {
+  async function verify(url, displayPx = 0, artwork = false) {
     try {
       if (url.startsWith('blob:')) url = await blobUrlToDataUrl(url);
-      const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url, displayPx, partition });
+      const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url, displayPx, partition, artwork });
       return res && typeof res === 'object' ? res : null;
     } catch (_) {
       return null; // כל תקלה = לא מאושר
@@ -334,7 +342,7 @@ html[data-shomer-site-pending] {
         img.removeAttribute('data-shomer-relaxed');
       } else revoke(img);
       const displayPx = imageDisplayPx(img);
-      const hit = cachedImage(cacheKey(url, displayPx));
+      const hit = cachedImage(cacheKey(url, displayPx, isArtwork(img)));
       if (hit) {
         bump(img);
         applyImageResult(img, url, displayPx, hit);
@@ -350,6 +358,8 @@ html[data-shomer-site-pending] {
   }
 
   const REASON_TEXT = {
+    artwork: 'זוהתה דמות בציור',
+    'artwork-check-error': 'בדיקת ציור לא זמינה',
     person: 'זוהתה דמות אדם',
     face: 'זוהו פנים',
     animated: 'תמונה מונפשת',
@@ -370,6 +380,7 @@ html[data-shomer-site-pending] {
     if (res.reason === 'tiny') return 'אושרה: תמונה זעירה (עד 24 פיקסלים), בלי בדיקה';
     if (typeof res.pmax !== 'number' || !res.thr) return 'אושרה: לא זוהתה דמות';
     let t = `אושרה · דמות אדם ${pct(res.pmax)} (סף ${pct(res.thr.personScore)}) · פנים ${pct(res.fmax)} (סף ${pct(res.thr.faceScore)})`;
+    if (typeof res.artworkScore === 'number') t += ` · דמות בציור ${pct(res.artworkScore)} (סף 40%)`;
     if (res.tilesN > 1) t += ` · ${res.tilesN} חלקים`;
     t += ` · דרגה ${LEVEL_TEXT[res.level] || res.level}`;
     if (res.relaxed) t += ' · ⚠ בדרגה המחמירה הייתה נחסמת';
@@ -467,7 +478,8 @@ html[data-shomer-site-pending] {
     const token = {};
     requestTokens.set(img, token);
     const displayPx = imageDisplayPx(img);
-    const key = cacheKey(url, displayPx);
+    const artwork = isArtwork(img);
+    const key = cacheKey(url, displayPx, artwork);
     const hit = cachedImage(key);
     if (hit) {
       applyImageResult(img, url, displayPx, hit);
@@ -479,7 +491,7 @@ html[data-shomer-site-pending] {
     try {
       if (pendingReport) await pendingReport;
       if (requestTokens.get(img) === token && revision === imagePolicyRevision) {
-        res = await verify(url, displayPx);
+        res = await verify(url, displayPx, artwork);
       }
     } finally {
       if (requestTokens.get(img) === token) checking.delete(img);

@@ -91,14 +91,14 @@ function saveGmailFilters(change) {
   return task;
 }
 
-async function handleVerify(url, displayPx, page, partition) {
+async function handleVerify(url, displayPx, page, partition, artwork) {
   // גם במצב "חסימה מלאה" פונים למנוע – רק כדי לקבל את מידות התמונה לתמונה החלופית.
   const mode = await getMode();
   const level = await getLevel();
   await ensureOffscreen();
   await syncBlocklist();          // חובה לפני בדיקה: אחרת תמונה מדווחת עלולה לעבור (fail-closed)
   if (blockedUrls.has(url)) return { ok: false, reason: 'reported' };
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level, partition });
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level, partition, artwork });
   if (res && mode === 'block-all') { res.ok = false; delete res.dataUrl; }   // חגורת ביטחון
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
 }
@@ -107,7 +107,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target === 'offscreen') return false;
 
   if (msg.type === 'shomer:setGmailFilters') {
-    if (_sender.url !== chrome.runtime.getURL('options/options.html')) return false;
+    if (_sender.url !== chrome.runtime.getURL('popup/popup.html')) return false;
     saveGmailFilters(msg.change).then(sendResponse, (e) => sendResponse({ error: String(e) }));
     return true;
   }
@@ -116,7 +116,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const page = _sender.url || _sender.tab?.url;
     const partition = isGmailDocument(_sender.origin || page) &&
       typeof msg.partition === 'string' && /^[a-f0-9-]{36}$/.test(msg.partition) ? msg.partition : '';
-    handleVerify(msg.url, msg.displayPx, page, partition).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+    let artwork = false;
+    if (msg.artwork === true) {
+      try {
+        const senderPage = new URL(page);
+        artwork = senderPage.protocol === 'https:' &&
+          ['gordonart.co.il', 'www.gordonart.co.il'].includes(senderPage.hostname);
+      } catch (_) {}
+    }
+    handleVerify(msg.url, msg.displayPx, page, partition, artwork).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
     return true;
   }
 
@@ -432,4 +440,3 @@ chrome.storage.onChanged.addListener((ch) => {
     chrome.offscreen.hasDocument().then((has) => has && syncBlocklist()).catch(() => {});
   }
 });
-

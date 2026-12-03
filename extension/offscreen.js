@@ -297,7 +297,7 @@ async function checkedResult(verdict, bytes, mime, url, hash, level, thr) {
 
 // mode: 'filter' – בדיקה מלאה; 'block-all' – רק מידות (לתמונה החלופית), תמיד חסום.
 // כל תשובת חסימה כוללת w/h כשהם ידועים, כדי שהתמונה החלופית תהיה באותו גודל.
-async function check(url, mode, displayPx, level, reload) {
+async function check(url, mode, displayPx, level, reload, artwork) {
   if (mode !== 'block-all') {
     await ready;
     if (!state.modelReady) return blocked('model-not-ready');
@@ -319,7 +319,7 @@ async function check(url, mode, displayPx, level, reload) {
 
   const thr = levelThresholds(level);
   const version = hash && mode === 'filter' && !reload && !diagDetail ? await diskModelVersion : null;
-  const diskKey = version ? JSON.stringify([version, state.delegate, level, thr, displayBucket(displayPx), hash]) : null;
+  const diskKey = version ? JSON.stringify([version, state.delegate, level, thr, displayBucket(displayPx), artwork, hash]) : null;
   if (diskKey) {
     const saved = await readImageDecision(diskKey);
     if (saved) {
@@ -359,14 +359,27 @@ async function check(url, mode, displayPx, level, reload) {
       verdict = blocked('detect-error');
     }
   }
+  if (artwork && verdict.ok && verdict.reason !== 'tiny') {
+    try {
+      const artworkScore = await enqueue(async () => {
+        const { scoreArtwork } = await import('./lib/artwork.mjs');
+        return scoreArtwork(decoded.source, decoded.w, decoded.h);
+      });
+      verdict = artworkScore >= 0.40
+        ? { ...blocked('artwork'), score: artworkScore }
+        : { ...verdict, artworkScore };
+    } catch (_) {
+      verdict = blocked('artwork-check-error');
+    }
+  }
   const result = done(verdict);
-  if (diskKey && ['no-person', 'tiny', 'person', 'face'].includes(result.reason)) {
+  if (diskKey && ['no-person', 'tiny', 'person', 'face', 'artwork'].includes(result.reason)) {
     await writeImageDecision(diskKey, { ...result, thr });
   }
   return checkedResult(result, bytes, fmt.mime, url, hash, level, thr);
 }
 
-async function handleVerify(url, mode, displayPx, level, partition = '') {
+async function handleVerify(url, mode, displayPx, level, partition = '', artwork = false) {
   if (typeof url !== 'string' || !url) return blocked('bad-url');
   mode = mode === 'block-all' ? 'block-all' : 'filter';
   level = normalizeLevel(level);
@@ -375,11 +388,11 @@ async function handleVerify(url, mode, displayPx, level, partition = '') {
   // תמונה שנבדקה בלי חלוקה (מוצגת קטנה) לא נחשבת בדוקה עבור תצוגה גדולה
   if (bucket === 'L') displayPx = 0;
   // הדרגה במפתח: תמונה שאושרה בדרגה מקלה לא נחשבת מאושרת בדרגה מחמירה
-  const key = partition + '|' + mode + '|' + level + '|' + bucket + '|' + url;
+  const key = partition + '|' + mode + '|' + level + '|' + bucket + '|' + artwork + '|' + url;
   const hit = cacheGet(key);
   if (hit) return hit;
   if (inflight.has(key)) return inflight.get(key);
-  const p = check(url, mode, displayPx, level, !!partition).then((res) => {
+  const p = check(url, mode, displayPx, level, !!partition, artwork).then((res) => {
     state.checked++;
     if (res.ok) state.approved++; else state.blocked++;
     if (res.ok && res.relaxed) state.relaxed++;
@@ -387,7 +400,7 @@ async function handleVerify(url, mode, displayPx, level, partition = '') {
     const key = res.reason.split(':')[0];
     state.reasons[key] = (state.reasons[key] || 0) + 1;
     // שגיאות זמניות (רשת, מודל לא מוכן) לא נשמרות במטמון
-    if (res.ok || ['person', 'face', 'animated', 'unknown-format', 'block-all', 'reported'].includes(res.reason)) cachePut(key, res);
+    if (res.ok || ['person', 'face', 'artwork', 'animated', 'unknown-format', 'block-all', 'reported'].includes(res.reason)) cachePut(key, res);
     return res;
   }).finally(() => inflight.delete(key));
   inflight.set(key, p);
@@ -439,7 +452,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'verify') {
     const t0 = performance.now();
-    handleVerify(msg.url, msg.mode, msg.displayPx, msg.level, msg.partition).then(
+    handleVerify(msg.url, msg.mode, msg.displayPx, msg.level, msg.partition, msg.artwork === true).then(
       (res) => (logVerdict(msg, res, performance.now() - t0), sendResponse({
         ok: res.ok,
         reason: res.reason,

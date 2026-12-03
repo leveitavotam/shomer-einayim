@@ -8,6 +8,9 @@
 | EfficientDet-Lite0 (`models/object_detector.tflite`) | זיהוי דמויות אדם | Apache-2.0 | https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0 |
 | BlazeFace short range (`models/face_detector.tflite`) | זיהוי פנים | Apache-2.0 | https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Short-Range |
 
+| TinyCLIP 8M INT8 (`models/tinyclip8m_int8.onnx`) | זיהוי דמויות בציורים | MIT | https://huggingface.co/wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M |
+| ONNX Runtime Web (`vendor/ort/`) | הרצת TinyCLIP מקומית | MIT | https://www.npmjs.com/package/onnxruntime-web |
+
 נוסח רישיון Apache-2.0 מצורף לחבילה בבנייה (`vendor/LICENSE-Apache-2.0.txt`, מתוך חבילת MediaPipe).
 
 ## שירותים חיצוניים

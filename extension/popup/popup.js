@@ -39,6 +39,7 @@ async function refresh() {
   $('delegate').textContent = (s.delegate === 'GPU' ? 'כרטיס מסך (GPU)' : s.delegate === 'CPU' ? 'מעבד (CPU)' : '–') + bench;
   $('avg').textContent = s.timed ? Math.round(s.totalMs / s.timed) + ' מ"ש לתמונה' : '–';
   const LABELS = {
+    artwork: 'דמות בציור', 'artwork-check-error': 'בדיקת ציור לא זמינה',
     person: 'דמות אדם', face: 'פנים', animated: 'מונפשת', fetch: 'שגיאת הורדה',
     decode: 'שגיאת פענוח', 'unknown-format': 'סוג קובץ לא מוכר', 'model-not-ready': 'מנוע לא מוכן',
     'detect-error': 'שגיאת בדיקה', 'block-all': 'חסימה מלאה', 'bad-url': 'כתובת לא תקינה', reported: 'דווחה על ידך'
@@ -91,7 +92,34 @@ $('mark').addEventListener('change', (e) => chrome.storage.local.set({ markAppro
 chrome.storage.local.get({ showImageInfo: false }).then((v) => { $('show-image-info').checked = v.showImageInfo === true; });
 $('show-image-info').addEventListener('change', (e) => chrome.storage.local.set({ showImageInfo: e.target.checked }));
 
-$('open-options').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
+const gmailImages = $('gmail-images');
+const gmailStatus = $('gmail-status');
+async function readGmailImages() {
+  const { gmailFilters } = await chrome.storage.local.get({ gmailFilters: {} });
+  gmailImages.checked = gmailFilters.images !== false;
+}
+readGmailImages().then(() => { gmailImages.disabled = false; }, () => {
+  gmailStatus.textContent = 'טעינת הגדרת Gmail נכשלה.';
+});
+gmailImages.addEventListener('change', async () => {
+  const requested = gmailImages.checked;
+  gmailImages.disabled = true;
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'shomer:setGmailFilters', change: { images: requested } });
+    if (!result || result.error) throw new Error('Gmail setting was not saved');
+    gmailStatus.textContent = 'נשמר. סינון הטקסט ממשיך לפעול.';
+  } catch (_) {
+    gmailStatus.textContent = 'שמירת הגדרת Gmail נכשלה.';
+  } finally {
+    try { await readGmailImages(); } catch (_) { gmailImages.checked = !requested; }
+    gmailImages.disabled = false;
+  }
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.gmailFilters && !gmailImages.disabled) {
+    gmailImages.checked = changes.gmailFilters.newValue?.images !== false;
+  }
+});
 $('version').textContent = chrome.runtime.getManifest().version;
 refresh();
 setInterval(refresh, 2000);

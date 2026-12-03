@@ -363,7 +363,7 @@ try {
       (document.querySelector('#mail-image').getAttribute('title') || '').includes('דמות אדם'));
     console.log('G15: original Gmail asset restored only in the toolbar; mail backgrounds blocked and missing icons have compact fallbacks');
     const gmailOptions = await ctx.newPage();
-    await gmailOptions.goto(`chrome-extension://${new URL(sw.url()).host}/options/options.html`);
+    await gmailOptions.goto(`chrome-extension://${new URL(sw.url()).host}/popup/popup.html`);
     await gmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
     await gmail.locator('#mail-mutable[data-shomer-ok]:not([data-shomer-ph])').waitFor();
 
@@ -683,21 +683,11 @@ try {
   if (reps.length !== 1 || reps[0].status !== 'pending') { failures++; console.log('✗ text report', JSON.stringify(reps)); } else console.log('✓ text report saved');
   const extId = new URL(sw.url()).host;
   const opt = await ctx.newPage();
-  await opt.goto(`chrome-extension://${extId}/options/options.html`);
-  await opt.waitForTimeout(800);
-  const optText = await opt.evaluate(() => document.getElementById('reports').textContent);
-  if (!optText.includes('נעצר חשוד')) { failures++; console.log('✗ options shows report'); } else console.log('✓ options shows report');
-  const regularWords = await opt.locator('#words-regular').inputValue();
-  const strictWords = await opt.locator('#words-strict').inputValue();
-  if (regularWords !== 'אישי: ביטוי אישי לבדיקה' || strictWords !== '') {
-    failures++; console.log('✗ settings expose built-in words or omit personal words', { regularWords, strictWords });
+  await opt.goto(`chrome-extension://${extId}/popup/popup.html`);
+  await opt.locator('#gmail-images:not([disabled])').waitFor();
+  if (await opt.locator('#open-options, #words-regular, #words-strict').count()) {
+    failures++; console.log('✗ removed options page controls found in popup');
   }
-  await opt.locator('#save').click();
-  await opt.locator('#saved').filter({ hasText: 'נשמר' }).waitFor();
-  const storedWords = await sw.evaluate(async () => (await chrome.storage.local.get('textFilter')).textFilter.words);
-  if (Object.keys(storedWords.regular).length !== 1 || Object.keys(storedWords.strict).length !== 0) {
-    failures++; console.log('✗ saved settings contain built-in words');
-  } else console.log('✓ options show and save personal words only');
   const logLen = await sw.evaluate(async () => (await chrome.storage.local.get({ textLog: [] })).textLog.length);
   if (logLen < 4) { failures++; console.log('✗ text log', logLen); } else console.log(`✓ text log (${logLen} entries, incl. exempt)`);
   if (shot) await opt.screenshot({ path: shot.replace(/\.png$/, '-options.png'), fullPage: true });
@@ -726,7 +716,7 @@ try {
 
   // D57: בדיקה חוזרת במסמך מנוע חדש, לפי אותם בייטים גם בכתובת אחרת.
   const diskControl = await ctx.newPage();
-  await diskControl.goto(`chrome-extension://${new URL(sw.url()).host}/options/options.html`);
+  await diskControl.goto(`chrome-extension://${new URL(sw.url()).host}/popup/popup.html`);
   const request = (message) => diskControl.evaluate((m) => chrome.runtime.sendMessage(m), message);
   const diskUrl = base + 'disk-cache.png';
   const verifyDisk = (suffix) => request({ type: 'shomer:verify', url: diskUrl + suffix, displayPx: 160 });

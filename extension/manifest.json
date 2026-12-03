@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "שומר עיניים",
   "short_name": "Shomer Einayim",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "מסתיר את כל התמונות באתרים ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -126,7 +126,6 @@
   "chrome_url_overrides": {
     "newtab": "newtab/newtab.html"
   },
-  "options_page": "options/options.html",
   "web_accessible_resources": [
     {
       "resources": [
