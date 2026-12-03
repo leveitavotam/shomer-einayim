@@ -259,11 +259,13 @@ try {
   await native.getByRole('button', { name: 'הפעלה', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#native-audio').currentTime > 0);
   await native.getByRole('button', { name: 'השהיה', exact: true }).click();
+  const beforeSeek = await page.locator('#native-audio').evaluate((video) => video.currentTime);
   await native.getByRole('button', { name: '10 שניות קדימה' }).click();
-  await page.waitForFunction(() => {
+  await page.waitForFunction((start) => {
     const video = document.querySelector('#native-audio');
-    return video.paused && video.currentTime >= 10 && getComputedStyle(video).opacity === '0';
-  });
+    return video.paused && !video.seeking && Math.abs(video.currentTime - start - 10) < 0.5 &&
+      getComputedStyle(video).opacity === '0';
+  }, beforeSeek);
   await native.getByRole('button', { name: 'השתקה', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#native-audio').muted);
   await page.locator('#site-play').click();
