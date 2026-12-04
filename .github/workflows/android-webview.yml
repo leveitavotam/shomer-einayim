@@ -93,6 +93,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash browser-android/check-emulator.sh
       - uses: actions/upload-artifact@v4
+        if: matrix.api == 31
+        with:
+          name: shomer-android-device-test
+          path: browser-android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: matrix.api != 31
         with:
           name: shomer-android-experiment-api-${{ matrix.api }}
