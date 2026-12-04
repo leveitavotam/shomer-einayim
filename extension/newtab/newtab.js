@@ -1,6 +1,10 @@
 'use strict';
 // דף לשונית חדשה נקי: שעה, תאריך ותיבת חיפוש. בלי תמונות, בלי קיצורי דרך עם תמונות ממוזערות.
 
+chrome.runtime.sendMessage({ type: 'shomer:newTabPolicy' }).then((state) => {
+  if (state?.paused && !document.getElementById('q').value) location.replace('https://www.google.com/');
+}).catch(() => {});
+
 const clock = document.getElementById('clock');
 const date = document.getElementById('date');
 

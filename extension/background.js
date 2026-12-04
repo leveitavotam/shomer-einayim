@@ -109,6 +109,17 @@ async function handleVerify(url, displayPx, page, partition, artwork) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target === 'offscreen') return false;
 
+  if (msg.type === 'shomer:newTabPolicy') {
+    if (_sender.url !== chrome.runtime.getURL('newtab/newtab.html')) return false;
+    refreshNetworkPolicy().then(({ paused }) => sendResponse({ paused }), () => sendResponse({ paused: false }));
+    return true;
+  }
+  if (msg.type === 'shomer:gmailPause') {
+    if (!isGmailDocument(_sender.url)) return false;
+    isPaused().then((paused) => sendResponse({ paused }));
+    return true;
+  }
+
   if (msg.type === 'shomer:setGmailFilters') {
     if (_sender.url !== chrome.runtime.getURL('popup/popup.html')) return false;
     saveGmailFilters(msg.change).then(sendResponse, (e) => sendResponse({ error: String(e) }));
@@ -273,18 +284,27 @@ async function applyNetworkPolicy(nextPaused) {
       throw error;
     }
     paused = true;
+    await notifyGmailPause(true);
     await chrome.privacy.services.searchSuggestEnabled.clear({}).catch(() => {});
     if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument().catch(() => {});
     return;
   }
   const missing = filterScripts.filter(({ id }) => !registeredIds.has(id));
   if (missing.length) await chrome.scripting.registerContentScripts(missing);
-  const needsProtection = paused || missing.length > 0;
+  const wasPaused = paused;
+  const needsProtection = wasPaused || missing.length > 0;
   if (paused) await dnr.updateSessionRules({ removeRuleIds: [NETFREE_ALLOW_RULE] });
   paused = false;
+  if (wasPaused) await notifyGmailPause(false);
   await disableSearchSuggestions();
   ensureOffscreen().catch(() => {});
   if (needsProtection) protectOpenTabs().catch(() => {});
+}
+
+async function notifyGmailPause(paused) {
+  const tabs = await chrome.tabs.query({ url: 'https://mail.google.com/*' }).catch(() => []);
+  await Promise.allSettled(tabs.filter((tab) => tab.id != null && !tab.discarded)
+    .map((tab) => chrome.tabs.sendMessage(tab.id, { type: 'shomer:gmailPauseChanged', paused })));
 }
 
 async function reloadOpenWebTabs() {

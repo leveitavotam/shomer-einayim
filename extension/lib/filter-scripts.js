@@ -20,7 +20,7 @@ export const filterScripts = [
     ...documentStart,
     id: 'shomer-content',
     js: [
-      'content/site.js', 'content/placeholder.js', 'content/audio-controls.js',
+      'content/site.js', 'content/gmail-policy.js', 'content/placeholder.js', 'content/audio-controls.js',
       'content/content.js', 'content/textfilter-lib.js', 'content/text.js'
     ]
   },

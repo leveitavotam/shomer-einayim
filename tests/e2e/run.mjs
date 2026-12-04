@@ -782,9 +782,27 @@ try {
   else console.log('D57: disk reuse after engine restart, threshold isolation, changed bytes and report precedence verified');
   const toggle = diskControl.locator('#filter-on-netfree');
   await toggle.waitFor();
+  const openGmail = await ctx.newPage();
+  await openGmail.goto(compatOrigin('mail.google.com') + '/mail/u/0/');
+  await openGmail.locator('#mail-image[data-shomer-ph]').waitFor();
+  await openGmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
+  await openGmail.evaluate(() => { window.shomerGmailTestMarker = true; });
+  const newTabUrl = `chrome-extension://${extId}/newtab/newtab.html`;
+  const newTab = await ctx.newPage();
+  await newTab.goto(newTabUrl);
+  await newTab.locator('#q').waitFor();
   netFreeAnswer = '1';
   const paused = await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
   if (!paused?.paused) throw new Error('NetFree did not pause filtering: ' + JSON.stringify(paused));
+  await openGmail.locator('#mail-text').waitFor({ state: 'visible' });
+  await openGmail.waitForFunction(() => {
+    const image = document.querySelector('#mail-image');
+    return window.shomerGmailTestMarker && image.naturalWidth && image.getAttribute('src') === 'fixture.png';
+  });
+  await openGmail.locator('#archive[data-shomer-gmail-icon]').waitFor({ state: 'detached' });
+  await newTab.route('https://www.google.com/', (route) => route.fulfill({ body: 'Google fixture' }));
+  await Promise.all([newTab.waitForURL('https://www.google.com/'), newTab.reload({ waitUntil: 'commit' })]);
+  await newTab.close();
   const netFreePage = await ctx.newPage();
   await netFreePage.goto(base);
   await netFreePage.waitForFunction(() => {
@@ -793,6 +811,10 @@ try {
   });
   await toggle.check();
   await diskControl.locator('#filter-on-netfree:checked:not([disabled])').waitFor();
+  await openGmail.locator('#mail-image[data-shomer-ph]').waitFor();
+  await openGmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
+  if (!await openGmail.evaluate(() => window.shomerGmailTestMarker)) throw new Error('Gmail was reloaded');
+  await openGmail.close();
   await netFreePage.reload();
   await netFreePage.locator('#person[data-shomer-ph]').waitFor();
   netFreeAnswer = 'error';

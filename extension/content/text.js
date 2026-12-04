@@ -16,6 +16,7 @@
   let compiled = T.compile(T.DEFAULTS);
   const host = location.hostname;
   let debugMode = true;
+  let paused = false;
 
   // ---------------------------------------------------------------- יומן מקומי (נכתב באצוות)
   let pendingLog = [];
@@ -210,7 +211,7 @@
     if (queue.length && !qTimer) qTimer = setTimeout(drain, 0);
   }
   function scan(root) {
-    if (!root) return;
+    if (paused || !root) return;
     enqueue(root);
     drain();
   }
@@ -230,7 +231,6 @@
     }
     observer.observe(document, { subtree: true, childList: true, characterData: true });
     scan(document.documentElement);
-    document.addEventListener('DOMContentLoaded', () => scan(document.body), { once: true });
   }
 
   function applySettings(settings) {
@@ -251,5 +251,26 @@
     });
   } catch (_) { /* ignore */ }
 
+  globalThis.__shomerGmailPolicy?.((policy) => {
+    if (paused === policy.paused) return;
+    paused = policy.paused;
+    if (paused) {
+      observer.disconnect();
+      clearTimeout(qTimer);
+      qTimer = null;
+      queue = [];
+      for (const element of document.querySelectorAll(`[${HIDDEN}]`)) element.removeAttribute(HIDDEN);
+      for (const element of document.querySelectorAll(`[${PH}]`)) element.remove();
+      return;
+    }
+    decided = new WeakMap();
+    hideCounts.clear();
+    placeholders = 0;
+    start();
+  });
+
   start();
+  document.addEventListener('DOMContentLoaded', () => {
+    if (T.siteGroup(host, compiled.sites) !== 'torah') scan(document.body);
+  }, { once: true });
 })();

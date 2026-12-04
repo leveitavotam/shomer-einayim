@@ -43,7 +43,7 @@
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, nativeSheet];
 
   let scheduled = false;
-  let imagesEnabled = true;
+  let imagesEnabled = false;
 
   function hasVisibleIcon(control) {
     return Array.from(control.querySelectorAll('svg, img:not([data-shomer-ph])')).some((icon) => {
@@ -139,13 +139,8 @@
   document.addEventListener('load', (event) => {
     if (event.target instanceof Element && event.target.closest(toolbar)) scheduleRefresh();
   }, true);
-  chrome.storage.local.get({ gmailFilters: {} }).then(({ gmailFilters }) => {
-    imagesEnabled = gmailFilters.images !== false;
-    refresh();
-  });
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.gmailFilters) return;
-    imagesEnabled = changes.gmailFilters.newValue?.images !== false;
+  globalThis.__shomerGmailPolicy?.(({ images }) => {
+    imagesEnabled = images;
     refresh();
   });
 })();

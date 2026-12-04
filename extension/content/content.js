@@ -63,8 +63,8 @@ html[data-shomer-site-pending] {
   const originals = new WeakMap();
   const textRules = SHADOW_CSS.indexOf('[data-shomer-text-hidden]');
   const gmailImagesCss = gmail ? new CSSStyleSheet() : null;
+  const gmailTextCss = gmail ? new CSSStyleSheet() : null;
   if (gmail) {
-    const gmailTextCss = new CSSStyleSheet();
     gmailTextCss.replaceSync(SHADOW_CSS.slice(textRules));
     gmailImagesCss.replaceSync(SHADOW_CSS.slice(0, textRules));
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, gmailTextCss, gmailImagesCss];
@@ -277,25 +277,27 @@ html[data-shomer-site-pending] {
     else root.removeAttribute('data-shomer-mark');
   }
   try {
-    chrome.storage.local.get({ debug: true, markApproved: true, showImageInfo: false, gmailFilters: {} }).then((v) => {
+    chrome.storage.local.get({ debug: true, markApproved: true, showImageInfo: false }).then((v) => {
       debugMode = v.debug !== false;
       setMark(v.markApproved !== false);
       setImageInfo(v.showImageInfo === true);
-      if (gmail) {
-        gmailReady = true;
-        setGmailImages(v.gmailFilters.images !== false);
-        if (imagesEnabled) scan(document);
-      }
     }, () => {});
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
       if (ch.imageLevel || ch.mode || ch.imageBlock) invalidateImageCache();
-      if (gmail && ch.gmailFilters) setGmailImages(ch.gmailFilters.newValue?.images !== false);
       if (ch.debug) debugMode = ch.debug.newValue !== false;
       if (ch.markApproved) setMark(ch.markApproved.newValue !== false);
       if (ch.showImageInfo) setImageInfo(ch.showImageInfo.newValue === true);
     });
   } catch (_) { /* ignore */ }
+
+  globalThis.__shomerGmailPolicy?.(({ paused, images }) => {
+    gmailTextCss.replaceSync(paused ? '' : SHADOW_CSS.slice(textRules));
+    const firstUpdate = !gmailReady;
+    gmailReady = true;
+    setGmailImages(images);
+    if (firstUpdate && images) scan(document);
+  });
 
   const pendingUrl = new WeakMap();
   const checking = new WeakSet();             // בקשת בדיקה בדרך – לא לשלוח שוב

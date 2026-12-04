@@ -49,6 +49,14 @@ async function refresh() {
   }
   s = s || {};
   const engine = $('engine');
+  if (typeof s.paused === 'boolean') {
+    gmailPaused = s.paused;
+    gmailImages.disabled = gmailPaused || !gmailReady || savingGmail;
+    if (gmailPaused) gmailStatus.textContent = 'סינון התמונות והטקסט מושהה בנטפרי.';
+    else if (gmailStatus.textContent === 'סינון התמונות והטקסט מושהה בנטפרי.') {
+      gmailStatus.textContent = 'סינון הטקסט פעיל.';
+    }
+  }
   if (!savingNetFree && typeof s.filterOnNetFree === 'boolean') {
     netFreeToggle.checked = s.filterOnNetFree;
     netFreeToggle.disabled = false;
@@ -140,15 +148,22 @@ $('show-image-info').addEventListener('change', (e) => chrome.storage.local.set(
 
 const gmailImages = $('gmail-images');
 const gmailStatus = $('gmail-status');
+let gmailPaused = false;
+let gmailReady = false;
+let savingGmail = false;
 async function readGmailImages() {
   const { gmailFilters } = await chrome.storage.local.get({ gmailFilters: {} });
   gmailImages.checked = gmailFilters.images !== false;
 }
-readGmailImages().then(() => { gmailImages.disabled = false; }, () => {
+readGmailImages().then(() => {
+  gmailReady = true;
+  gmailImages.disabled = gmailPaused;
+}, () => {
   gmailStatus.textContent = 'טעינת הגדרת Gmail נכשלה.';
 });
 gmailImages.addEventListener('change', async () => {
   const requested = gmailImages.checked;
+  savingGmail = true;
   gmailImages.disabled = true;
   try {
     const result = await chrome.runtime.sendMessage({ type: 'shomer:setGmailFilters', change: { images: requested } });
@@ -158,11 +173,12 @@ gmailImages.addEventListener('change', async () => {
     gmailStatus.textContent = 'שמירת הגדרת Gmail נכשלה.';
   } finally {
     try { await readGmailImages(); } catch (_) { gmailImages.checked = !requested; }
-    gmailImages.disabled = false;
+    savingGmail = false;
+    gmailImages.disabled = gmailPaused;
   }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.gmailFilters && !gmailImages.disabled) {
+  if (area === 'local' && changes.gmailFilters && !savingGmail) {
     gmailImages.checked = changes.gmailFilters.newValue?.images !== false;
   }
 });
