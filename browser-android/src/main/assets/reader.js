@@ -72,6 +72,7 @@ try {
     }
   }
   slots.forEach((slot) => observer.observe(slot));
-} catch {
+} catch (error) {
+  console.error('[shomer-android] engine startup', error);
   status.textContent = 'טעינת מנוע הסינון נכשלה';
 }
