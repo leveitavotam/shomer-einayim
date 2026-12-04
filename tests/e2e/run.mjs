@@ -794,6 +794,8 @@ try {
   netFreeAnswer = '1';
   const paused = await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
   if (!paused?.paused) throw new Error('NetFree did not pause filtering: ' + JSON.stringify(paused));
+  const toolbarTitle = () => sw.evaluate(() => chrome.action.getTitle({}));
+  if (!(await toolbarTitle()).includes('מושהה בנטפרי')) throw new Error('Toolbar should indicate NetFree pause');
   await openGmail.locator('#mail-text').waitFor({ state: 'visible' });
   await openGmail.waitForFunction(() => {
     const image = document.querySelector('#mail-image');
@@ -811,6 +813,7 @@ try {
   });
   await toggle.check();
   await diskControl.locator('#filter-on-netfree:checked:not([disabled])').waitFor();
+  if (!(await toolbarTitle()).includes('הסינון פעיל')) throw new Error('Toolbar should indicate active filtering');
   await openGmail.locator('#mail-image[data-shomer-ph]').waitFor();
   await openGmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
   if (!await openGmail.evaluate(() => window.shomerGmailTestMarker)) throw new Error('Gmail was reloaded');

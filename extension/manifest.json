@@ -46,8 +46,8 @@
     "default_popup": "popup/popup.html",
     "default_title": "שומר עיניים",
     "default_icon": {
-      "16": "icons/eye-16.png",
-      "32": "icons/eye-32.png"
+      "16": "icons/eye-active-16.png",
+      "32": "icons/eye-active-32.png"
     }
   },
   "content_security_policy": {

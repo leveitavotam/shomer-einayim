@@ -252,9 +252,18 @@ let networkStatus;
 let checkedAt = 0;
 let refreshInFlight;
 
+async function updateToolbar() {
+  const { action, icons } = chrome.runtime.getManifest();
+  await Promise.allSettled([
+    chrome.action.setIcon({ path: paused ? { 16: icons[16], 32: icons[32] } : action.default_icon }),
+    chrome.action.setTitle({ title: paused ? 'שומר עיניים – מושהה בנטפרי' : 'שומר עיניים – הסינון פעיל' })
+  ]);
+}
+
 // כאשר ה-worker מתעורר מחדש, כלל הרשת הזמני מייצג את המצב שכבר הוחל.
 const readPolicy = chrome.declarativeNetRequest.getSessionRules().then((rules) => {
   paused = rules.some(({ id }) => id === NETFREE_ALLOW_RULE);
+  return updateToolbar();
 }).catch(() => {});
 
 async function isPaused() {
@@ -284,6 +293,7 @@ async function applyNetworkPolicy(nextPaused) {
       throw error;
     }
     paused = true;
+    await updateToolbar();
     await notifyGmailPause(true);
     await chrome.privacy.services.searchSuggestEnabled.clear({}).catch(() => {});
     if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument().catch(() => {});
@@ -295,7 +305,10 @@ async function applyNetworkPolicy(nextPaused) {
   const needsProtection = wasPaused || missing.length > 0;
   if (paused) await dnr.updateSessionRules({ removeRuleIds: [NETFREE_ALLOW_RULE] });
   paused = false;
-  if (wasPaused) await notifyGmailPause(false);
+  if (wasPaused) {
+    await updateToolbar();
+    await notifyGmailPause(false);
+  }
   await disableSearchSuggestions();
   ensureOffscreen().catch(() => {});
   if (needsProtection) protectOpenTabs().catch(() => {});
