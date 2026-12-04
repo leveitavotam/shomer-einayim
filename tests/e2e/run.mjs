@@ -183,6 +183,16 @@ try {
   let sw = ctx.serviceWorkers()[0];
   if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 15000 });
 
+  // ההתקנה רושמת את הסקריפטים באופן אסינכרוני. בודקים ניווט אחרי שההתקנה הושלמה.
+  await sw.evaluate(async () => {
+    for (let i = 0; i < 100; i++) {
+      const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: ['shomer-main'] });
+      if (scripts.length) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('Filtering content scripts were not registered at installation');
+  });
+
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error') console.log('[page error]', m.text()); });
   await page.goto(base);

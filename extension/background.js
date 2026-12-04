@@ -316,10 +316,10 @@ function checkNetwork() {
 }
 
 async function startNetworkChecks() {
+  checkNetwork();
   if (!await chrome.alarms.get(NETFREE_ALARM)) {
     await chrome.alarms.create(NETFREE_ALARM, { periodInMinutes: 1 });
   }
-  checkNetwork();
 }
 chrome.runtime.onInstalled.addListener(startNetworkChecks);
 chrome.runtime.onStartup.addListener(startNetworkChecks);
