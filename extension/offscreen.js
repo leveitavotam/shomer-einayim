@@ -71,8 +71,10 @@ const ready = (async () => {
     // יש מחשבים (ושרתי בדיקה) שבהם ה-GPU הוא אמולציה איטית בהרבה מה-CPU.
     let gpu = null;
     try {
-      gpu = await create('GPU');
-      state.benchGpuMs = benchmark(gpu);
+      if (chrome.runtime.shomerPreferCpu !== true) {
+        gpu = await create('GPU');
+        state.benchGpuMs = benchmark(gpu);
+      }
     } catch (e) {
       console.info('[shomer-einayim] GPU delegate unavailable', e);
       gpu = null;

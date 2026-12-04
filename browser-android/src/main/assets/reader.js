@@ -1,6 +1,7 @@
 let listener;
 globalThis.chrome ??= {};
 globalThis.chrome.runtime = {
+  shomerPreferCpu: true,
   getURL(path) { return new URL('/assets/engine/' + path, location.origin).href; },
   onMessage: { addListener(callback) { listener = callback; } }
 };

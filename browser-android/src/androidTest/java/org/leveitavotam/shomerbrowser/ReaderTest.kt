@@ -87,7 +87,7 @@ class ReaderTest {
                 scenario.onActivity { activity ->
                     val window = activity.window
                     val view = window.decorView
-                    val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    val bitmap = Bitmap.createBitmap(view.width.coerceIn(1, 270), view.height.coerceIn(1, 480), Bitmap.Config.ARGB_8888)
                     PixelCopy.request(window, bitmap, { code ->
                         val pixels = IntArray(bitmap.width * bitmap.height)
                         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
