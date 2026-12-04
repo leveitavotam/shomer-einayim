@@ -1,0 +1,64 @@
+name: WebView2 feasibility probe
+
+on:
+  push:
+    branches: [experiment/webview2-browser]
+    paths:
+      - browser/**
+      - .github/workflows/webview2-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build x64 probe
+        run: dotnet build browser/probe/Probe.csproj -c Release -r win-x64
+      - name: Stage current extension sources and verified release assets
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'shomer-extension.zip'
+          $staged = Join-Path $env:RUNNER_TEMP 'shomer-extension'
+          Invoke-WebRequest 'https://github.com/leveitavotam/shomer-einayim/releases/download/v0.12.0/shomer-einayim-0.12.0.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'fe60c528f47748872032573902c642056d3ac06e88112e6da5ed615ae236649b') {
+            throw 'Unexpected extension release archive checksum'
+          }
+          Expand-Archive $zip $staged
+          Copy-Item extension/* $staged -Recurse -Force
+          Remove-Item (Join-Path $staged '_metadata') -Recurse -Force
+          Copy-Item browser/probe/webview2-probe.* $staged
+      - name: Exercise installed extension on Evergreen WebView2
+        shell: pwsh
+        run: |
+          $fixture = Start-Process python -ArgumentList 'browser/probe/fixture.py', '18762' -PassThru
+          try {
+            $url = 'http://127.0.0.1:18762/'
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 20 -and !$ready; $attempt++) {
+              try { $ready = (Invoke-WebRequest $url -TimeoutSec 2).StatusCode -eq 200 }
+              catch { Start-Sleep -Milliseconds 250 }
+            }
+            if (!$ready) { throw 'Fixture failed to start' }
+            $exe = 'browser/probe/bin/Release/net10.0-windows/win-x64/Probe.exe'
+            & $exe (Join-Path $env:RUNNER_TEMP 'shomer-extension') $url 2>&1 |
+              Tee-Object -FilePath webview2-probe.log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Stop-Process -Id $fixture.Id -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview2-probe-log
+          path: webview2-probe.log
