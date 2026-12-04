@@ -500,6 +500,7 @@ try {
       document.body.prepend(wrapper);
     });
     await lp.locator('#clipped-product img[data-shomer-ok]:not([data-shomer-ph])').waitFor();
+    await ctl.getByText('פרטים לאבחון', { exact: true }).click();
     const infoToggle = ctl.locator('#show-image-info');
     await infoToggle.check();
     const badge = lp.locator('#midface + [data-shomer-image-info]');
@@ -797,9 +798,30 @@ try {
   netFreeAnswer = 'error';
   await toggle.uncheck();
   await diskControl.locator('#engine').filter({ hasText: 'מושהה' }).waitFor();
+  const autoReload = diskControl.locator('#reload-after-netfree:not([disabled])');
+  if (await autoReload.isChecked()) throw new Error('NetFree auto-reload should default to off');
+  await netFreePage.evaluate(() => { window.netFreeTestMarker = true; });
   netFreeAnswer = 'unavailable';
-  await diskControl.waitForFunction(() => !document.querySelector('#engine').textContent.includes('מושהה'), { }, { timeout: 12000 });
-  await netFreePage.reload();
+  const waitForResume = () => diskControl.waitForFunction(
+    () => !document.querySelector('#engine').textContent.includes('מושהה'), {}, { timeout: 12000 }
+  );
+  await waitForResume();
+  if (!await netFreePage.evaluate(() => window.netFreeTestMarker)) {
+    throw new Error('Tab was reloaded with automatic reload disabled');
+  }
+  await autoReload.check();
+  netFreeAnswer = '1';
+  const pausedAgain = await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
+  if (!pausedAgain?.paused || !await netFreePage.evaluate(() => window.netFreeTestMarker)) {
+    throw new Error('Pausing on NetFree should not reload the tab');
+  }
+  netFreeAnswer = 'unavailable';
+  await Promise.all([
+    netFreePage.waitForEvent('framenavigated', {
+      predicate: (frame) => frame === netFreePage.mainFrame(), timeout: 15000
+    }),
+    waitForResume()
+  ]);
   await netFreePage.locator('#person[data-shomer-ph]').waitFor();
   await netFreePage.close();
   console.log('D58: NetFree detection, override and automatic resumption verified');

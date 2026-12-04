@@ -21,6 +21,25 @@ netFreeToggle.addEventListener('change', async () => {
   }
 });
 
+const reloadAfterNetFree = $('reload-after-netfree');
+chrome.storage.local.get({ reloadAfterNetFree: false }).then((settings) => {
+  reloadAfterNetFree.checked = settings.reloadAfterNetFree === true;
+  reloadAfterNetFree.disabled = false;
+}).catch(() => {
+  $('netfree-status').textContent = 'טעינת הגדרת הרענון נכשלה.';
+});
+reloadAfterNetFree.addEventListener('change', async () => {
+  reloadAfterNetFree.disabled = true;
+  try {
+    await chrome.storage.local.set({ reloadAfterNetFree: reloadAfterNetFree.checked });
+  } catch {
+    reloadAfterNetFree.checked = !reloadAfterNetFree.checked;
+    $('netfree-status').textContent = 'שמירת הגדרת הרענון נכשלה.';
+  } finally {
+    reloadAfterNetFree.disabled = false;
+  }
+});
+
 async function refresh() {
   let s;
   try {

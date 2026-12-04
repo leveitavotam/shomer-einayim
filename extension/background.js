@@ -287,15 +287,25 @@ async function applyNetworkPolicy(nextPaused) {
   if (needsProtection) protectOpenTabs().catch(() => {});
 }
 
+async function reloadOpenWebTabs() {
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  await Promise.allSettled(tabs.filter((tab) => !tab.discarded && tab.id != null)
+    .map((tab) => chrome.tabs.reload(tab.id)));
+}
+
 function updateNetworkPolicy(override) {
   const task = policyQueue.then(async () => {
     await readPolicy;
     if (typeof override === 'boolean') await chrome.storage.local.set({ filterOnNetFree: override });
-    const { filterOnNetFree } = await chrome.storage.local.get({ filterOnNetFree: false });
+    const { filterOnNetFree, reloadAfterNetFree } = await chrome.storage.local.get({
+      filterOnNetFree: false, reloadAfterNetFree: false
+    });
     // משחזרים את סקריפטי הסינון בהפעלה לפני שניגשים לרשת.
     if (!paused && !networkStatus) await applyNetworkPolicy(false);
     const nextPaused = !filterOnNetFree && await detectNetFree();
+    const shouldReload = paused && !nextPaused && !filterOnNetFree && reloadAfterNetFree === true;
     if (nextPaused !== paused) await applyNetworkPolicy(nextPaused);
+    if (shouldReload) await reloadOpenWebTabs().catch((e) => console.warn('[shomer-einayim] reload tabs', e));
     networkStatus = { paused, filterOnNetFree };
     checkedAt = Date.now();
     return networkStatus;

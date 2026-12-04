@@ -16,6 +16,8 @@ const manifest = JSON.parse(await readFile(path.join(ext, 'manifest.json'), 'utf
 const refs = new Set();
 refs.add(manifest.background.service_worker);
 refs.add(manifest.action.default_popup);
+for (const icon of Object.values(manifest.icons || {})) refs.add(icon);
+for (const icon of Object.values(manifest.action.default_icon || {})) refs.add(icon);
 for (const cs of filterScripts) for (const f of [...(cs.js || []), ...(cs.css || [])]) refs.add(f);
 for (const r of manifest.declarative_net_request.rule_resources) refs.add(r.path);
 for (const f of Object.values(manifest.chrome_url_overrides || {})) refs.add(f);

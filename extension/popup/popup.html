@@ -12,6 +12,9 @@
     <label class="opt"><input type="checkbox" id="filter-on-netfree" disabled>
       <span><b>הפעלת שומר עיניים גם בנטפרי</b></span></label>
     <div class="note" id="netfree-status" role="status"></div>
+    <label class="opt"><input type="checkbox" id="reload-after-netfree" aria-describedby="reload-after-netfree-warning" disabled>
+      <span><b>רענון אוטומטי במעבר מנטפרי לשומר עיניים</b></span></label>
+    <div class="note warn" id="reload-after-netfree-warning">כשהתוסף מפסיק לזהות נטפרי והסינון שלו מתחדש, דפי אינטרנט פתוחים יתרעננו. טפסים והודעות שלא נשמרו עלולים ללכת לאיבוד, וניגון עלול להיפסק.</div>
   </section>
 
   <section id="status" class="card">
@@ -31,15 +34,12 @@
     <div class="note" id="gmail-status" role="status">סינון הטקסט ממשיך לפעול.</div>
   </section>
 
-  <section class="card">
+  <details class="card">
+    <summary>פרטים לאבחון</summary>
     <label class="opt">
       <input type="checkbox" id="show-image-info">
       <span><b>הצג ציונים וספים מתחת לתמונות</b></span>
     </label>
-  </section>
-
-  <details class="card">
-    <summary>פרטים לאבחון</summary>
     <div class="row"><span>מעבד:</span> <strong id="delegate">–</strong></div>
     <div class="row"><span>זמן בדיקה ממוצע:</span> <strong id="avg">–</strong></div>
     <div class="label" style="margin-top:6px">סיבות חסימה:</div>
