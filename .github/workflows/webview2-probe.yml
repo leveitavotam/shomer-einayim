@@ -4,7 +4,7 @@ on:
   push:
     branches: [experiment/webview2-browser]
     paths:
-      - browser/**
+      - browser/probe/**
       - .github/workflows/webview2-probe.yml
   workflow_dispatch:
 
@@ -29,6 +29,7 @@ jobs:
       - name: Build x64 probe
         run: dotnet build browser/probe/Probe.csproj -c Release -r win-x64
       - name: Stage current extension sources and verified release assets
+        id: stage
         shell: pwsh
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'shomer-extension.zip'
@@ -78,6 +79,43 @@ jobs:
           } finally {
             Stop-Process -Id $fixture.Id -ErrorAction SilentlyContinue
           }
+      - name: Check startup with missing extension and missing or corrupt models
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'browser/probe/bin/Release/net10.0-windows/win-x64/Probe.exe').Path
+          $extension = Join-Path $env:RUNNER_TEMP 'shomer-extension'
+
+          function Test-Rejection($case, $directory, $modelError) {
+            $stdout = Join-Path $env:RUNNER_TEMP "$case.stdout.txt"
+            $stderr = Join-Path $env:RUNNER_TEMP "$case.stderr.txt"
+            $args = @('"' + $directory + '"', 'http://127.0.0.1:18762/')
+            $process = Start-Process $exe -ArgumentList $args -Wait -PassThru `
+              -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            $output = (Get-Content $stdout -Raw) + (Get-Content $stderr -Raw)
+            "$case exit=$($process.ExitCode)`n$output" | Tee-Object -FilePath startup-faults.log -Append
+            if ($process.ExitCode -ne 1 -or $output -match 'contentScriptReport=' -or $output -notmatch 'runtime=') {
+              throw "Unexpected result for $case"
+            }
+            if ($modelError -and ($output -notmatch '"modelReady":false' -or $output -notmatch '"ok":false')) {
+              throw "Expected model initialization failure for $case"
+            }
+            if (!$modelError -and $output -match 'extension=') {
+              throw "Unexpected installed extension for $case"
+            }
+          }
+
+          Test-Rejection 'missing-extension' (Join-Path $extension 'absent') $false
+          $model = Join-Path $extension 'models/face_detector.tflite'
+          $backup = Join-Path $env:RUNNER_TEMP 'face-detector-backup.tflite'
+          Move-Item $model $backup
+          try {
+            Test-Rejection 'missing-model' $extension $true
+            [IO.File]::WriteAllBytes($model, [byte[]](42, 43, 44))
+            Test-Rejection 'corrupt-model' $extension $true
+          } finally {
+            Move-Item $backup $model -Force
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -85,3 +123,4 @@ jobs:
           path: |
             webview2-probe.log
             chrome-probe.log
+            startup-faults.log
