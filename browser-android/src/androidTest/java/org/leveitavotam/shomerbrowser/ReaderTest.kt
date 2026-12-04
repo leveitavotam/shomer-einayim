@@ -29,7 +29,7 @@ class ReaderTest {
         assumeFalse(supportsFiltering())
         ActivityScenario.launch(BrowserActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val root = activity.findViewById<android.widget.LinearLayout>(android.R.id.content).getChildAt(0)
+                val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
                     as android.widget.LinearLayout
                 assertTrue((root.getChildAt(2) as android.widget.TextView).text.contains("גלישה חסומה"))
                 Log.i("AndroidFilter", "FILTER_REPORT outdated provider: browsing blocked")
