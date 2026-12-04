@@ -1,6 +1,7 @@
 // בדיקת שלמות: כל קובץ שה-manifest מפנה אליו קיים, וה-JSON תקין.
 // עם --no-assets מדלגים על הבדיקה של קבצים שמורדים בבנייה (vendor/models).
 
+import { filterScripts } from '../extension/lib/filter-scripts.js';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ const manifest = JSON.parse(await readFile(path.join(ext, 'manifest.json'), 'utf
 const refs = new Set();
 refs.add(manifest.background.service_worker);
 refs.add(manifest.action.default_popup);
-for (const cs of manifest.content_scripts) for (const f of [...(cs.js || []), ...(cs.css || [])]) refs.add(f);
+for (const cs of filterScripts) for (const f of [...(cs.js || []), ...(cs.css || [])]) refs.add(f);
 for (const r of manifest.declarative_net_request.rule_resources) refs.add(r.path);
 for (const f of Object.values(manifest.chrome_url_overrides || {})) refs.add(f);
 if (manifest.options_page) refs.add(manifest.options_page);

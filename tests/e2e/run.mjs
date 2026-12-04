@@ -53,9 +53,15 @@ execFileSync('python3', [path.join(here, 'make-fixtures.py'), fixtures], { stdio
 // ---- שרת מקומי
 const types = { '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8' };
 let diskImage = 'disk-gray.png';
+let netFreeAnswer = 'unavailable';
 const server = http.createServer((req, res) => {
   const u0 = new URL(req.url, 'http://x');
   const hostHdr = (req.headers.host || '').split(':')[0];
+  if (u0.pathname === '/isnew') {
+    res.writeHead(200, { 'cache-control': 'no-store' });
+    res.end(netFreeAnswer);
+    return;
+  }
   // שירות DNS משפחתי מדומה (D31): adult-test ← 0.0.0.0
   if (u0.pathname === '/dns-query') {
     const name = u0.searchParams.get('name') || '';
@@ -104,6 +110,10 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
+
+const netFreeModule = path.join(ext, 'lib/netfree.js');
+writeFileSync(netFreeModule, readFileSync(netFreeModule, 'utf8')
+  .replace('https://api.internal.netfree.link/isnew', base + 'isnew'));
 
 // מסמכי HTTPS מקומיים עם שמות הספקים, ללא בקשות לספקים או כניסה לחשבון.
 const cert = path.join(tmp, 'compat-cert.pem');
@@ -759,6 +769,30 @@ try {
   const blockedDisk = await verifyDisk('?blocklist');
   if (blockedDisk.reason !== 'reported') { failures++; console.log('✗ report did not override disk cache'); }
   else console.log('D57: disk reuse after engine restart, threshold isolation, changed bytes and report precedence verified');
+  const toggle = diskControl.locator('#filter-on-netfree');
+  await toggle.waitFor();
+  netFreeAnswer = '1';
+  const paused = await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
+  if (!paused?.paused) throw new Error('NetFree did not pause filtering: ' + JSON.stringify(paused));
+  const netFreePage = await ctx.newPage();
+  await netFreePage.goto(base);
+  await netFreePage.waitForFunction(() => {
+    const image = document.querySelector('#person');
+    return image.naturalWidth && image.getAttribute('src') === '/red.png' && getComputedStyle(image).opacity === '1';
+  });
+  await toggle.check();
+  await diskControl.locator('#filter-on-netfree:checked:not([disabled])').waitFor();
+  await netFreePage.reload();
+  await netFreePage.locator('#person[data-shomer-ph]').waitFor();
+  netFreeAnswer = 'error';
+  await toggle.uncheck();
+  await diskControl.locator('#engine').filter({ hasText: 'מושהה' }).waitFor();
+  netFreeAnswer = 'unavailable';
+  await diskControl.waitForFunction(() => !document.querySelector('#engine').textContent.includes('מושהה'), { }, { timeout: 12000 });
+  await netFreePage.reload();
+  await netFreePage.locator('#person[data-shomer-ph]').waitFor();
+  await netFreePage.close();
+  console.log('D58: NetFree detection, override and automatic resumption verified');
   await diskControl.close();
 } finally {
   await ctx.close();

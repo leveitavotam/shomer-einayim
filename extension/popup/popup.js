@@ -1,6 +1,25 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
+const netFreeToggle = $('filter-on-netfree');
+let savingNetFree = false;
+
+netFreeToggle.addEventListener('change', async () => {
+  savingNetFree = true;
+  netFreeToggle.disabled = true;
+  try {
+    const result = await chrome.runtime.sendMessage({
+      type: 'shomer:setFilterOnNetFree', enabled: netFreeToggle.checked
+    });
+    if (!result || result.error) throw new Error('NetFree setting failed');
+    $('netfree-status').textContent = 'יש לרענן לשוניות שכבר פתוחות כדי להחיל את השינוי במלואו.';
+  } catch {
+    $('netfree-status').textContent = 'עדכון הגדרת נטפרי נכשל.';
+  } finally {
+    savingNetFree = false;
+    await refresh();
+  }
+});
 
 async function refresh() {
   let s;
@@ -11,17 +30,25 @@ async function refresh() {
   }
   s = s || {};
   const engine = $('engine');
-  if (s.modelReady) {
+  if (!savingNetFree && typeof s.filterOnNetFree === 'boolean') {
+    netFreeToggle.checked = s.filterOnNetFree;
+    netFreeToggle.disabled = false;
+  }
+  if (s.paused) {
+    engine.textContent = 'מושהה – זוהה חיבור נטפרי';
+    engine.className = '';
+    if (!$('netfree-status').textContent) {
+      $('netfree-status').textContent = 'לשוניות שכבר פתוחות עשויות להזדקק לרענון.';
+    }
+  } else if (s.modelReady) {
     engine.textContent = 'פעיל';
     engine.className = 'ok';
   } else {
     engine.textContent = 'לא פעיל – כל התמונות חסומות';
     engine.className = 'bad';
   }
-  if (s.error) {
-    $('error').hidden = false;
-    $('error').textContent = s.error;
-  }
+  $('error').hidden = !s.error;
+  $('error').textContent = s.error || '';
   $('checked').textContent = s.checked ?? '–';
   $('approved').textContent = s.approved ?? '–';
   $('blocked').textContent = s.blocked ?? '–';

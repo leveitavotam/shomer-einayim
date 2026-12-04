@@ -4,7 +4,7 @@
   "short_name": "Shomer Einayim",
   "version": "0.12.0",
   "description": "מסתיר את כל התמונות באתרים ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם.",
-  "minimum_chrome_version": "116",
+  "minimum_chrome_version": "119",
   "permissions": [
     "declarativeNetRequest",
     "offscreen",
@@ -13,7 +13,8 @@
     "storage",
     "privacy",
     "search",
-    "contextMenus"
+    "contextMenus",
+    "alarms"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -22,81 +23,6 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "content/main-world.js"
-      ],
-      "run_at": "document_start",
-      "all_frames": true,
-      "match_origin_as_fallback": true,
-      "world": "MAIN",
-      "exclude_matches": [
-        "https://www.google.com/recaptcha/*",
-        "https://www.recaptcha.net/recaptcha/*",
-        "https://newassets.hcaptcha.com/captcha/*",
-        "https://assets.hcaptcha.com/captcha/*",
-        "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/*"
-      ]
-    },
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "content/site.js",
-        "content/placeholder.js",
-        "content/audio-controls.js",
-        "content/content.js",
-        "content/textfilter-lib.js",
-        "content/text.js"
-      ],
-      "run_at": "document_start",
-      "all_frames": true,
-      "match_origin_as_fallback": true,
-      "exclude_matches": [
-        "https://www.google.com/recaptcha/*",
-        "https://www.recaptcha.net/recaptcha/*",
-        "https://newassets.hcaptcha.com/captcha/*",
-        "https://assets.hcaptcha.com/captcha/*",
-        "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/*"
-      ]
-    },
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "css": [
-        "content/hide.css"
-      ],
-      "run_at": "document_start",
-      "all_frames": true,
-      "match_origin_as_fallback": true,
-      "exclude_matches": [
-        "https://www.google.com/recaptcha/*",
-        "https://www.recaptcha.net/recaptcha/*",
-        "https://newassets.hcaptcha.com/captcha/*",
-        "https://assets.hcaptcha.com/captcha/*",
-        "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/*",
-        "https://mail.google.com/*"
-      ]
-    },
-    {
-      "matches": [
-        "https://mail.google.com/mail/*"
-      ],
-      "css": [
-        "content/gmail-toolbar.css"
-      ],
-      "js": [
-        "content/gmail-toolbar.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
   "declarative_net_request": {
     "rule_resources": [
       {
