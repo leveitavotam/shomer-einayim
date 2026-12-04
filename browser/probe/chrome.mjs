@@ -21,7 +21,7 @@ for (let trial = 1; trial <= 3; trial++) {
       const page = context.pages()[0] ?? await context.newPage();
       const id = new URL(worker.url()).hostname;
       await page.goto(`chrome-extension://${id}/webview2-probe.html`);
-      await page.waitForFunction(() => document.documentelement.dataset.result, undefined, { timeout: 45_000 });
+      await page.waitForFunction(() => document.documentElement?.dataset.result, undefined, { timeout: 45_000 });
       const report = JSON.parse(await page.locator('html').getAttribute('data-result'));
       assert.equal(report.ok, true, JSON.stringify(report));
       const navigate = async () => {

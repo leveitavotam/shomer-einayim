@@ -89,8 +89,8 @@ jobs:
           function Test-Rejection($case, $directory, $modelError) {
             $stdout = Join-Path $env:RUNNER_TEMP "$case.stdout.txt"
             $stderr = Join-Path $env:RUNNER_TEMP "$case.stderr.txt"
-            $args = @('"' + $directory + '"', 'http://127.0.0.1:18762/')
-            $process = Start-Process $exe -ArgumentList $args -Wait -PassThru `
+            $arguments = @(('"{0}"' -f $directory), 'http://127.0.0.1:18762/')
+            $process = Start-Process $exe -ArgumentList $arguments -Wait -PassThru `
               -RedirectStandardOutput $stdout -RedirectStandardError $stderr
             $output = (Get-Content $stdout -Raw) + (Get-Content $stderr -Raw)
             "$case exit=$($process.ExitCode)`n$output" | Tee-Object -FilePath startup-faults.log -Append
@@ -114,7 +114,8 @@ jobs:
             [IO.File]::WriteAllBytes($model, [byte[]](42, 43, 44))
             Test-Rejection 'corrupt-model' $extension $true
           } finally {
-            Move-Item $backup $model -Force
+            if (Test-Path $model) { Remove-Item $model -Force }
+            Move-Item $backup $model
           }
       - uses: actions/upload-artifact@v4
         if: always()
