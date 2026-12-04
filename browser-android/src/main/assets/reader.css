@@ -1,0 +1,4 @@
+body { font: 17px system-ui, sans-serif; margin: 16px; overflow-wrap: anywhere; }
+[data-photo] { display: block; min-height: 60px; background: #eee; }
+img { display: block; max-width: 100%; height: auto; }
+[hidden] { display: none !important; }
