@@ -2,6 +2,7 @@ package org.leveitavotam.shomerbrowser
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -9,8 +10,11 @@ import android.util.Log
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.webkit.WebViewFeature
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.ArrayBlockingQueue
@@ -18,8 +22,26 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class ReaderTest {
+    private fun supportsFiltering() = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+
+    @Test
+    fun outdatedProviderBlocksBrowsing() {
+        assumeFalse(supportsFiltering())
+        ActivityScenario.launch(BrowserActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<android.widget.LinearLayout>(android.R.id.content).getChildAt(0)
+                    as android.widget.LinearLayout
+                assertTrue((root.getChildAt(2) as android.widget.TextView).text.contains("גלישה חסומה"))
+                Log.i("AndroidFilter", "FILTER_REPORT outdated provider: browsing blocked")
+            }
+        }
+    }
+
     @Test
     fun imagesAppearOnlyAfterLocalVerdict() {
+        val supported = supportsFiltering()
+        if (Build.VERSION.SDK_INT >= 36) assertTrue("Modern WebView required for filtering test", supported)
+        assumeTrue("Old emulator WebView covered by outdatedProviderBlocksBrowsing", supported)
         val scenario = ActivityScenario.launch(BrowserActivity::class.java)
         scenario.use {
             val assets = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
