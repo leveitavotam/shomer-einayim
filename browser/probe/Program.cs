@@ -51,7 +51,12 @@ internal static class Program
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.DownloadStarting += (_, e) => e.Cancel = true;
         core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-        core.ProcessFailed += (_, e) => Console.Error.WriteLine($"process failure: {e.ProcessFailedKind}");
+        int processFailures = 0;
+        core.ProcessFailed += (_, e) =>
+        {
+            processFailures++;
+            Console.Error.WriteLine($"process failure: {e.ProcessFailedKind}");
+        };
 
         Console.WriteLine($"runtime={environment.BrowserVersionString}");
         var installed = await core.Profile.AddBrowserExtensionAsync(extension);
@@ -66,6 +71,7 @@ internal static class Program
         if (!report.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean())
             throw new InvalidOperationException("Model or extension API probe failed.");
 
+        var cold = Stopwatch.StartNew();
         await Navigate(core, fixture.AbsoluteUri);
         using var result = await Poll(core, """
             (() => {
@@ -75,7 +81,30 @@ internal static class Program
               return JSON.stringify({ approved: true, width: image.naturalWidth });
             })()
             """);
-        Console.WriteLine($"contentScriptReport={result.RootElement.GetRawText()}; elapsedMs={timer.ElapsedMilliseconds}");
+        Console.WriteLine($"contentScriptReport={result.RootElement.GetRawText()}; elapsedMs={timer.ElapsedMilliseconds}; coldMs={cold.ElapsedMilliseconds}");
+        var warm = Stopwatch.StartNew();
+        await Navigate(core, fixture.AbsoluteUri);
+        using var warmResult = await Poll(core, "document.querySelector('#fixture[data-shomer-ok]')?.naturalWidth === 300 ? 'true' : null");
+        Console.WriteLine($"warmMs={warm.ElapsedMilliseconds}");
+
+        // Deliberately disable only this disposable profile's extension. Observe the unguarded
+        // host on a synthetic local page to determine whether WebView2 itself closes the gate.
+        await installed.EnableAsync(false);
+        await Navigate(core, fixture.AbsoluteUri);
+        using var fault = await Poll(core, """
+            (() => {
+              const image = document.querySelector('#fixture');
+              if (!image?.complete || image.naturalWidth !== 300) return null;
+              const style = getComputedStyle(image);
+              return JSON.stringify({
+                approved: image.hasAttribute('data-shomer-ok'),
+                original: image.currentSrc.endsWith('/fixture.png'),
+                visible: style.visibility === 'visible' && style.display !== 'none' && Number(style.opacity) > 0
+              });
+            })()
+            """);
+        Console.WriteLine($"disabledExtensionReport={fault.RootElement.GetRawText()}; processFailures={processFailures}");
+
     }
 
     private static async Task Navigate(CoreWebView2 core, string address)

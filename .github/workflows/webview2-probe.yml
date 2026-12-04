@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Build x64 probe
         run: dotnet build browser/probe/Probe.csproj -c Release -r win-x64
       - name: Stage current extension sources and verified release assets
@@ -38,7 +41,18 @@ jobs:
           Copy-Item extension/* $staged -Recurse -Force
           Remove-Item (Join-Path $staged '_metadata') -Recurse -Force
           Copy-Item browser/probe/webview2-probe.* $staged
-      - name: Exercise installed extension on Evergreen WebView2
+      - name: Fetch Chrome for Testing and Playwright
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stable = (Invoke-RestMethod 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json').channels.Stable
+          $chromeUrl = ($stable.downloads.chrome | Where-Object platform -eq 'win64').url
+          $chromeZip = Join-Path $env:RUNNER_TEMP 'chrome.zip'
+          Invoke-WebRequest $chromeUrl -OutFile $chromeZip
+          Expand-Archive $chromeZip $env:RUNNER_TEMP
+          "Chrome for Testing: $($stable.version)"
+      - name: Exercise installed extension on Evergreen WebView2 and Chrome
         shell: pwsh
         run: |
           $fixture = Start-Process python -ArgumentList 'browser/probe/fixture.py', '18762' -PassThru
@@ -51,8 +65,15 @@ jobs:
             }
             if (!$ready) { throw 'Fixture failed to start' }
             $exe = 'browser/probe/bin/Release/net10.0-windows/win-x64/Probe.exe'
-            & $exe (Join-Path $env:RUNNER_TEMP 'shomer-extension') $url 2>&1 |
-              Tee-Object -FilePath webview2-probe.log
+            $extension = Join-Path $env:RUNNER_TEMP 'shomer-extension'
+            for ($trial = 1; $trial -le 3; $trial++) {
+              "WebView2 trial $trial" | Tee-Object -FilePath webview2-probe.log -Append
+              & $exe $extension $url 2>&1 | Tee-Object -FilePath webview2-probe.log -Append
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            $chrome = Join-Path $env:RUNNER_TEMP 'chrome-win64/chrome.exe'
+            node browser/probe/chrome.mjs $chrome $extension $url 2>&1 |
+              Tee-Object -FilePath chrome-probe.log
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Stop-Process -Id $fixture.Id -ErrorAction SilentlyContinue
@@ -61,4 +82,6 @@ jobs:
         if: always()
         with:
           name: webview2-probe-log
-          path: webview2-probe.log
+          path: |
+            webview2-probe.log
+            chrome-probe.log
