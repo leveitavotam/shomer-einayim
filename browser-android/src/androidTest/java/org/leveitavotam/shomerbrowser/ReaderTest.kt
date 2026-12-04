@@ -40,7 +40,7 @@ class ReaderTest {
     @Test
     fun imagesAppearOnlyAfterLocalVerdict() {
         val supported = supportsFiltering()
-        if (Build.VERSION.SDK_INT >= 35) assertTrue("Modern WebView required for filtering test", supported)
+        if (Build.VERSION.SDK_INT >= 34) assertTrue("Modern WebView required for filtering test", supported)
         assumeTrue("Old emulator WebView covered by outdatedProviderBlocksBrowsing", supported)
         val scenario = ActivityScenario.launch(BrowserActivity::class.java)
         scenario.use {
