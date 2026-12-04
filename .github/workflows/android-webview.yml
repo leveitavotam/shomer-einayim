@@ -82,7 +82,7 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: adb shell dumpsys webviewupdate && gradle -p browser-android connectedDebugAndroidTest
+          script: bash browser-android/check-emulator.sh
       - name: Preserve Android 12 results
         if: always()
         run: |
@@ -95,7 +95,7 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: adb shell dumpsys webviewupdate && gradle -p browser-android connectedDebugAndroidTest
+          script: bash browser-android/check-emulator.sh
       - uses: actions/upload-artifact@v4
         with:
           name: shomer-android-experiment

@@ -32,16 +32,17 @@ internal fun localUrl(route: String, remote: String): String =
 internal class Reader {
     private val client = OkHttpClient.Builder()
         .proxy(Proxy.NO_PROXY)
-        .dns { name ->
-            Dns.SYSTEM.lookup(name).filter { address ->
-                val bytes = address.address
-                !address.isAnyLocalAddress && !address.isLoopbackAddress &&
-                    !address.isLinkLocalAddress && !address.isSiteLocalAddress &&
-                    !address.isMulticastAddress &&
-                    !(bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc) &&
-                    !(bytes.size == 4 && bytes[0].toInt() == 100 && (bytes[1].toInt() and 0xc0) == 64)
-            }.ifEmpty { throw java.net.UnknownHostException(name) }
-        }
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> =
+                Dns.SYSTEM.lookup(hostname).filter { address ->
+                    val bytes = address.address
+                    !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+                        !address.isLinkLocalAddress && !address.isSiteLocalAddress &&
+                        !address.isMulticastAddress &&
+                        !(bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc) &&
+                        !(bytes.size == 4 && bytes[0].toInt() == 100 && (bytes[1].toInt() and 0xc0) == 64)
+                }.ifEmpty { throw java.net.UnknownHostException(hostname) }
+        })
         .followRedirects(false)
         .callTimeout(12, TimeUnit.SECONDS)
         .build()

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -78,7 +79,8 @@ class ReaderTest {
                           const p = [...document.querySelectorAll('[data-photo]')];
                           return [document.querySelector('#status')?.dataset.modelMs,
                             p.map(x => x.dataset.verdict || '-').join(','),
-                            p.map(x => x.querySelector('img') ? 1 : 0).join(',')].join('|');
+                            p.map(x => x.querySelector('img') ? 1 : 0).join(','),
+                            p.map(x => x.dataset.ms || '-').join(',')].join('|');
                         })()
                     """.trimIndent()) { evaluation.add(it) }
                 }
@@ -89,7 +91,7 @@ class ReaderTest {
                     !result.contains(",-")) break
                 SystemClock.sleep(50)
             }
-            println("FILTER_REPORT frames=$frames (sampled) modelMs|verdicts|visible=$result")
+            Log.i("AndroidFilter", "FILTER_REPORT frames=$frames modelMs|verdicts|visible|imageMs=$result")
             assertTrue(result, result.contains("|tiny,animated,"))
             assertTrue(result, result.contains("|1,0,"))
             assertFalse(result, result.contains(",-"))

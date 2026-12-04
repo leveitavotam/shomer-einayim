@@ -4,8 +4,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -32,6 +34,13 @@ class BrowserActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val padding = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                view.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+                insets
+            }
+        }
         address = EditText(this).apply {
             setSingleLine(true)
             hint = "כתובת HTTPS או חיפוש"
