@@ -65,6 +65,7 @@ jobs:
         run: |
           npm test
           bash browser-android/prepare-assets.sh
+          python -m pip install --quiet pillow
           python tests/e2e/make-fixtures.py "$RUNNER_TEMP/fixtures"
           mkdir -p browser-android/src/androidTest/assets
           cp "$RUNNER_TEMP/fixtures/"{gray.png,anim.gif} browser-android/src/androidTest/assets/
