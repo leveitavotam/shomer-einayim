@@ -346,10 +346,8 @@ html[data-shomer-site-pending] {
       requestTokens.delete(img);              // תוצאה של בדיקה ישנה (למקור קודם) תתעלם
       checking.delete(img);
       if (!url || (reprocessCount.get(img) || 0) >= MAX_REPROCESS) { revoke(img); return; }
-      if (gmail) {
-        img.removeAttribute(OK_ATTR);
-        img.removeAttribute('data-shomer-relaxed');
-      } else revoke(img);
+      img.removeAttribute(OK_ATTR);
+      img.removeAttribute('data-shomer-relaxed');
       const displayPx = imageDisplayPx(img);
       const hit = cachedImage(cacheKey(url, displayPx, isArtwork(img)));
       if (hit) {
@@ -828,7 +826,10 @@ html[data-shomer-site-pending] {
       requestTokens.delete(el);
       reprocessCount.delete(el);
       retries.delete(el);
-      if (imagesEnabled) handleElement(el);
+      if (imagesEnabled) {
+        if (el.localName === 'svg') resizeObserver.unobserve(el);
+        handleElement(el);
+      }
     }
     if (el.shadowRoot) {
       attachRoot(el.shadowRoot);

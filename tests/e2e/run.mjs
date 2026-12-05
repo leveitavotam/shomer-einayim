@@ -821,7 +821,7 @@ try {
     window.netFreeMarker = true;
     const frame = document.createElement('iframe');
     frame.id = 'pause-frame';
-    frame.src = '/';
+    frame.src = '/?pause-frame';
     document.body.prepend(frame);
     const image = document.createElement('img');
     image.id = 'pause-pending';
@@ -829,7 +829,13 @@ try {
     image.height = 150;
     image.src = '/pause-pending.png';
     document.body.prepend(image);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('id', 'pause-svg');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    document.body.prepend(svg);
   });
+  await activePage.locator('#pause-svg[data-shomer-ok]').waitFor();
   const subframe = activePage.frameLocator('#pause-frame');
   await subframe.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
   await activePage.locator('#pause-pending[data-shomer-ph]').waitFor();
@@ -884,6 +890,7 @@ try {
   await openGmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
   if (!await openGmail.evaluate(() => window.shomerGmailTestMarker)) throw new Error('Gmail was reloaded');
   await activePage.locator('#pause-pending[data-shomer-ph][data-shomer-title]').waitFor();
+  await activePage.locator('#pause-svg[data-shomer-ok]').waitFor();
   await subframe.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
   if (!await activePage.evaluate(() => window.netFreeMarker)) throw new Error('Ordinary tab was reloaded');
   await activePage.close();
