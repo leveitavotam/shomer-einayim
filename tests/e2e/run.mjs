@@ -814,14 +814,18 @@ try {
   rejectTransientImage = false;
   if ((await transient())?.reason !== 'person') throw new Error('Temporary error was cached');
 
+  const newTabUrl = `chrome-extension://${extId}/newtab/newtab.html`;
+  const newTab = await ctx.newPage();
+  await newTab.goto(newTabUrl);
+  await newTab.locator('#q').waitFor();
   const activePage = await ctx.newPage();
   await activePage.goto(base);
   await activePage.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
-  await activePage.evaluate(() => {
+  await activePage.evaluate((frameUrl) => {
     window.netFreeMarker = true;
     const frame = document.createElement('iframe');
     frame.id = 'pause-frame';
-    frame.src = '/?pause-frame';
+    frame.src = frameUrl;
     document.body.prepend(frame);
     const image = document.createElement('img');
     image.id = 'pause-pending';
@@ -834,18 +838,14 @@ try {
     svg.setAttribute('width', '16');
     svg.setAttribute('height', '16');
     document.body.prepend(svg);
-  });
+  }, compatOrigin('www.google.com') + '/recaptcha-lookalike/test');
   await activePage.locator('#pause-svg[data-shomer-ok]').waitFor();
   const subframe = activePage.frameLocator('#pause-frame');
-  await subframe.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
+  await subframe.locator('#challenge[data-shomer-ph][data-shomer-title]').waitFor();
   await activePage.locator('#pause-pending[data-shomer-ph]').waitFor();
   await delayedImageRequested;
   const pendingVerification = request({ type: 'shomer:verify', url: base + 'pause-pending.png', displayPx: 200 });
 
-  const newTabUrl = `chrome-extension://${extId}/newtab/newtab.html`;
-  const newTab = await ctx.newPage();
-  await newTab.goto(newTabUrl);
-  await newTab.locator('#q').waitFor();
   netFreeAnswer = '1';
   const paused = await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
   if (!paused?.paused) throw new Error('NetFree did not pause filtering: ' + JSON.stringify(paused));
@@ -865,7 +865,7 @@ try {
       document.querySelector('#pic source').getAttribute('srcset') === '/red.png' &&
       getComputedStyle(document.querySelector('#bg')).backgroundImage !== 'none';
   });
-  await subframe.locator('#person:not([data-shomer-ph])[src="/red.png"]').waitFor();
+  await subframe.locator('#challenge:not([data-shomer-ph])[src="fixture.png"]').waitFor();
   const toolbarTitle = () => sw.evaluate(() => chrome.action.getTitle({}));
   if (!(await toolbarTitle()).includes('מושהה בנטפרי')) throw new Error('Toolbar should indicate NetFree pause');
   await openGmail.locator('#mail-text').waitFor({ state: 'visible' });
@@ -891,7 +891,7 @@ try {
   if (!await openGmail.evaluate(() => window.shomerGmailTestMarker)) throw new Error('Gmail was reloaded');
   await activePage.locator('#pause-pending[data-shomer-ph][data-shomer-title]').waitFor();
   await activePage.locator('#pause-svg[data-shomer-ok]').waitFor();
-  await subframe.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
+  await subframe.locator('#challenge[data-shomer-ph][data-shomer-title]').waitFor();
   if (!await activePage.evaluate(() => window.netFreeMarker)) throw new Error('Ordinary tab was reloaded');
   await activePage.close();
   await openGmail.close();
