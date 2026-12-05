@@ -7,7 +7,7 @@ import { filterScripts } from './lib/filter-scripts.js';
 //  3. בהתקנה – להחיל את הסינון גם על לשוניות שכבר פתוחות.
 
 import { SITE_DEFAULTS, normalizeHost, baseDomain, localDecision, dohBlocked } from './lib/sites.js';
-import { DEFAULT_LEVEL, normalizeLevel, isMoreLenient, levelThresholds } from './lib/policy.js';
+import { DEFAULT_LEVEL, normalizeLevel, isMoreLenient, levelThresholds, NETFREE_LEASE, leaseFresh } from './lib/policy.js';
 import './content/textfilter-lib.js';   // מגדיר את globalThis.__shomerText (לחסימת חיפושים, D34)
 const T = globalThis.__shomerText;
 
@@ -111,8 +111,7 @@ async function verifyImage(url, displayPx, page, partition, artwork, signal) {
 }
 
 async function handleVerify(url, displayPx, page, partition, artwork) {
-  await readPolicy;
-  if (paused) return pausedVerification;
+  if (await currentPause()) return pausedVerification;
   const { signal } = activeChecks;
   let cancel;
   const cancelled = new Promise((resolve) => {
@@ -135,7 +134,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'shomer:networkPause') {
-    isPaused().then((paused) => sendResponse({ paused }));
+    // D61: התשובה כוללת את גיל האישור, והדף משחרר תוכן רק בתוך תקופת האישור.
+    (msg.force === true ? refreshNetworkPolicy(true).catch(() => {}) : Promise.resolve())
+      .then(() => currentPause())
+      .then(() => sendResponse(pauseState()), () => sendResponse({ paused: false }));
     return true;
   }
 
@@ -217,7 +219,8 @@ function isCaptchaDocument(url) {
 
 // שכבת הגנה נוספת: אותו CSS כגיליון ברמת "משתמש".
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, documentId, url }) => {
-  if (isCaptchaDocument(url) || isGmailDocument(url) || await isPaused()) return;
+  // D61: שכבת ההסתרה מוזרקת גם בזמן השהיה. היא מתבטלת רק כשהדף עצמו קיבל אישור נטפרי טרי.
+  if (isCaptchaDocument(url) || isGmailDocument(url)) return;
   chrome.scripting.insertCSS({
     target: { tabId, documentIds: [documentId] },
     files: ['content/hide.css'],
@@ -270,6 +273,8 @@ const NETFREE_ALLOW_RULE = 9100;
 const NETFREE_ALARM = 'check-netfree';
 const scriptIds = filterScripts.map(({ id }) => id);
 let paused = false;
+// D61: זמן האישור החיובי האחרון מנטפרי. 0 = אין אישור. לא נשמר: אחרי הפעלה מחדש של ה-worker בודקים שוב.
+let confirmedAt = 0;
 let activeChecks = new AbortController();
 let policyQueue = Promise.resolve();
 let networkStatus;
@@ -290,55 +295,73 @@ const readPolicy = chrome.declarativeNetRequest.getSessionRules().then((rules) =
   return updateToolbar();
 }).catch(() => {});
 
-async function isPaused() {
+function pauseState() {
+  const now = Date.now();
+  const fresh = paused && leaseFresh(confirmedAt, now);
+  return fresh
+    ? { paused: true, age: now - confirmedAt, leaseMs: NETFREE_LEASE.LEASE_MS, renewMs: NETFREE_LEASE.RENEW_MS }
+    : { paused: false };
+}
+
+// D61: האם מותר לשחרר עכשיו. השהיה בלי אישור טרי אינה השהיה: בודקים שוב, ובכל ספק מסננים.
+async function currentPause() {
   await readPolicy;
-  return paused;
+  if (!paused) return false;
+  const age = Date.now() - confirmedAt;
+  if (!leaseFresh(confirmedAt, Date.now())) {
+    await refreshNetworkPolicy(true).catch(() => {});
+    return pauseState().paused;
+  }
+  if (age >= NETFREE_LEASE.RENEW_MS) checkNetwork();
+  return true;
 }
 
 async function applyNetworkPolicy(nextPaused) {
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: scriptIds });
   const registeredIds = new Set(registered.map(({ id }) => id));
   const dnr = chrome.declarativeNetRequest;
+  const missing = filterScripts.filter(({ id }) => !registeredIds.has(id));
+  // D61: סקריפטי הסינון נשארים רשומים תמיד. הם מחליטים בכל דף אם מותר לשחרר.
+  if (missing.length) await chrome.scripting.registerContentScripts(missing);
   if (nextPaused) {
-    if (registered.length) await chrome.scripting.unregisterContentScripts({ ids: [...registeredIds] });
-    try {
-      if (!paused) {
-        await dnr.updateSessionRules({
-          addRules: [{
-            id: NETFREE_ALLOW_RULE,
-            priority: 1000,
-            action: { type: 'allow' },
-            condition: { resourceTypes: Object.values(dnr.ResourceType) }
-          }]
-        });
-      }
-    } catch (error) {
-      await chrome.scripting.registerContentScripts(filterScripts);
-      throw error;
+    if (!paused) {
+      await dnr.updateSessionRules({
+        addRules: [{
+          id: NETFREE_ALLOW_RULE,
+          priority: 1000,
+          action: { type: 'allow' },
+          condition: { resourceTypes: Object.values(dnr.ResourceType) }
+        }]
+      });
     }
     paused = true;
     activeChecks.abort();
     await Promise.all([
       updateToolbar(),
-      notifyNetworkPause(true),
+      notifyNetworkPause(),
       chrome.privacy.services.searchSuggestEnabled.clear({}).catch(() => {}),
       closeVerifier()
     ]);
     return;
   }
-  const missing = filterScripts.filter(({ id }) => !registeredIds.has(id));
-  if (missing.length) await chrome.scripting.registerContentScripts(missing);
   const wasPaused = paused;
-  const needsProtection = wasPaused || missing.length > 0;
+  const needsProtection = missing.length > 0;
   if (paused) await dnr.updateSessionRules({ removeRuleIds: [NETFREE_ALLOW_RULE] });
   paused = false;
   if (wasPaused) {
     activeChecks = new AbortController();
-    await Promise.all([updateToolbar(), notifyNetworkPause(false)]);
+    await Promise.all([updateToolbar(), notifyNetworkPause()]);
   }
   await disableSearchSuggestions();
   ensureOffscreen().catch(() => {});
   if (needsProtection) protectOpenTabs().catch(() => {});
+}
+
+async function ensureFilterScripts() {
+  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: scriptIds });
+  const ids = new Set(registered.map(({ id }) => id));
+  const missing = filterScripts.filter(({ id }) => !ids.has(id));
+  if (missing.length) await chrome.scripting.registerContentScripts(missing);
 }
 
 async function closeVerifier() {
@@ -346,10 +369,11 @@ async function closeVerifier() {
   if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument().catch(() => {});
 }
 
-async function notifyNetworkPause(paused) {
+async function notifyNetworkPause() {
+  const state = pauseState();
   const tabs = await chrome.tabs.query({}).catch(() => []);
   await Promise.allSettled(tabs.filter((tab) => tab.id != null && !tab.discarded)
-    .map((tab) => chrome.tabs.sendMessage(tab.id, { type: 'shomer:networkPauseChanged', paused })));
+    .map((tab) => chrome.tabs.sendMessage(tab.id, { type: 'shomer:networkPauseChanged', ...state })));
 }
 
 async function reloadOpenWebTabs() {
@@ -367,9 +391,15 @@ function updateNetworkPolicy(override) {
     });
     // משחזרים את סקריפטי הסינון בהפעלה לפני שניגשים לרשת.
     if (!paused && !networkStatus) await applyNetworkPolicy(false);
+    // גרסאות קודמות הסירו את הסקריפטים בזמן השהיה. מחזירים אותם גם כשהמצב השמור הוא השהיה.
+    if (paused && !networkStatus) await ensureFilterScripts();
+    const started = Date.now();
     const nextPaused = !filterOnNetFree && await detectNetFree();
+    // הזמן נמדד מתחילת הבדיקה: האישור לא נחשב חדש יותר ממה שבאמת נבדק.
+    confirmedAt = nextPaused ? started : 0;
     const shouldReload = paused && !nextPaused && !filterOnNetFree && reloadAfterNetFree === true;
     if (nextPaused !== paused) await applyNetworkPolicy(nextPaused);
+    else if (paused) await notifyNetworkPause();   // חידוש האישור בכל הלשוניות
     if (shouldReload) await reloadOpenWebTabs().catch((e) => console.warn('[shomer-einayim] reload tabs', e));
     networkStatus = { paused, filterOnNetFree };
     checkedAt = Date.now();
@@ -379,9 +409,9 @@ function updateNetworkPolicy(override) {
   return task;
 }
 
-function refreshNetworkPolicy() {
+function refreshNetworkPolicy(force = false) {
   if (refreshInFlight) return refreshInFlight;
-  if (networkStatus && Date.now() - checkedAt < 5000) return Promise.resolve(networkStatus);
+  if (!force && networkStatus && Date.now() - checkedAt < 2000) return Promise.resolve(networkStatus);
   refreshInFlight = updateNetworkPolicy().finally(() => { refreshInFlight = null; });
   return refreshInFlight;
 }
@@ -509,13 +539,12 @@ chrome.storage.onChanged.addListener((ch) => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.type !== 'shomer:siteCheck') return false;
   (async () => {
-    await readPolicy;
-    if (paused) return { verdict: 'allow', reason: 'netfree-paused' };
+    if (await currentPause()) return { verdict: 'allow', reason: 'netfree-paused' };
     const { signal } = activeChecks;
     const decision = await ((sender.frameId === 0 && searchBlocked(msg.url)) || checkSite(msg.host));
     return signal.aborted ? { verdict: 'allow', reason: 'netfree-paused' } : decision;
   })().then(async (d) => {
-    if (paused) d = { verdict: 'allow', reason: 'netfree-paused' };
+    if (d.verdict === 'block' && pauseState().paused) d = { verdict: 'allow', reason: 'netfree-paused' };
     sendResponse({ verdict: d.verdict, reason: d.reason });
     if (d.verdict === 'block' && sender.tab && sender.tab.id != null && sender.frameId === 0) {
       await chrome.tabs.update(sender.tab.id, { url: blockedPage(msg.url, d.reason) });
@@ -550,7 +579,7 @@ function searchBlocked(url) {
 async function onSearchNav({ tabId, frameId, url }) {
   if (frameId !== 0) return;
   if (/^https?:/.test(url)) checkNetwork();
-  if (!searchBlocked(url) || await isPaused()) return;
+  if (!searchBlocked(url) || await currentPause()) return;
   chrome.tabs.update(tabId, { url: blockedPage(url, 'search') }).catch(() => {});
 }
 chrome.webNavigation.onBeforeNavigate.addListener(onSearchNav);

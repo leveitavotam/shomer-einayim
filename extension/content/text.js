@@ -252,8 +252,10 @@
   } catch (_) { /* ignore */ }
 
   globalThis.__shomerNetworkPolicy?.((policy) => {
-    if (paused === policy.paused) return;
-    paused = policy.paused;
+    // D61: בהמתנה לאישור נטפרי טרי ממשיכים לסנן טקסט.
+    const next = policy.paused && !policy.held;
+    if (paused === next) return;
+    paused = next;
     if (paused) {
       observer.disconnect();
       clearTimeout(qTimer);

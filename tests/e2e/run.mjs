@@ -927,6 +927,55 @@ try {
   await netFreePage.locator('#person[data-shomer-ph]').waitFor();
   await netFreePage.close();
   console.log('D58: NetFree detection, override and automatic resumption verified');
+
+  // D61: השהיה היא אישור זמני. יציאה מנטפרי בלי ניווט, אירוע רשת וניסיון של הדף לסמן השהיה בעצמו.
+  netFreeAnswer = '1';
+  await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
+  const leasePage = await ctx.newPage();
+  await leasePage.goto(base);
+  const revealedOriginal = () => leasePage.waitForFunction(() => {
+    const image = document.querySelector('#person');
+    return document.documentElement.hasAttribute('data-shomer-paused') && image.naturalWidth &&
+      image.getAttribute('src') === '/red.png' && getComputedStyle(image).opacity === '1';
+  }, {}, { timeout: 10000 });
+  await revealedOriginal();
+  const visibility = await leasePage.evaluate(() => document.visibilityState);
+  netFreeAnswer = 'unavailable';
+  const leftAt = Date.now();
+  await leasePage.locator('#person[data-shomer-ph]').waitFor({ timeout: 15000 });
+  const resumeMs = Date.now() - leftAt;
+  if (resumeMs > 9000) { failures++; console.log('✗ D61: filtering resumed too late after leaving NetFree', { resumeMs, visibility }); }
+  if (await leasePage.evaluate(() => document.documentElement.hasAttribute('data-shomer-paused'))) {
+    failures++; console.log('✗ D61: page still marked as paused after leaving NetFree');
+  }
+  await leasePage.evaluate(() => {
+    const image = document.createElement('img');
+    image.id = 'late';
+    image.width = 120;
+    image.height = 90;
+    image.src = '/red.png?late';
+    document.body.append(image);
+  });
+  await leasePage.locator('#late[data-shomer-ph]').waitFor();
+  await leasePage.evaluate(() => document.documentElement.setAttribute('data-shomer-paused', ''));
+  await leasePage.waitForFunction(() => !document.documentElement.hasAttribute('data-shomer-paused'));
+
+  // אירוע רשת: מסתירים מיד, לפני תשובה מהרקע. עם אישור טרי – חוזרים להציג.
+  netFreeAnswer = '1';
+  await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
+  await revealedOriginal();
+  const hiddenOnOffline = await leasePage.evaluate(() => new Promise((resolve) => {
+    window.dispatchEvent(new Event('offline'));
+    requestAnimationFrame(() => resolve(!document.documentElement.hasAttribute('data-shomer-paused') &&
+      getComputedStyle(document.querySelector('#person')).opacity === '0'));
+  }));
+  if (!hiddenOnOffline) { failures++; console.log('✗ D61: content was not hidden immediately on a network change'); }
+  await revealedOriginal();
+  netFreeAnswer = 'unavailable';
+  await leasePage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await leasePage.locator('#person[data-shomer-ph]').waitFor({ timeout: 6000 });
+  await leasePage.close();
+  console.log(`D61: NetFree lease – resumed ${resumeMs} ms after leaving NetFree (${visibility}), immediate hold on network change, page cannot mark itself paused`);
   await diskControl.close();
 } finally {
   await ctx.close();

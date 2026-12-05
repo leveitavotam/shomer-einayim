@@ -53,6 +53,7 @@ content.js: מסיר srcset/sizes (וגם srcset של <source> ב-<picture>),
 - **שורת הכתובת:** `background.js` מכבה את `chrome.privacy.services.searchSuggestEnabled` (D14).
 - **חסימת חיפושים (D34):** `background.js` בודק את מילות החיפוש במנועי חיפוש (`searchQuery`/`decideQuery` מ-`content/textfilter-lib.js`, שמיובא גם לרקע ולדף החסימה) לפני הניווט, בשינוי כתובת בלי טעינה ובבדיקה של `site.js`.
 - **מצב אבחון (D37):** הודעה `{target:"offscreen", type:"diag", detail:true}` גורמת ל-`offscreen.js` לבדוק את כל האריחים בשני הגלאים ולרשום כל זיהוי ביומן ההחלטות. רק בודק האתרים מפעיל את המצב הזה, וההחלטות לא משתנות.
+- **השהיה בנטפרי (D61):** `content/network-policy.js` מחזיק אישור זמני מהרקע (`shomer:networkPause`, `shomer:networkPauseChanged`). שלושה מצבים: מסנן, מושהה עם אישור טרי, והמתנה (הכול מוסתר עד תשובה). הקבועים ב־`NETFREE_LEASE` שב־`lib/policy.js`.
 - **לשונית חדשה:** `newtab/` משמש כדף חיפוש נקי כשהתוסף מסנן. בזמן השהיה הוא מפנה ל־Google (D15, D60).
 
 ### svg שמוטמע בדף
