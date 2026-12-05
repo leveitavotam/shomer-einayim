@@ -1,12 +1,12 @@
-// מצב זמני לכל מסגרת Gmail. העדפת המשתמש נשמרת בנפרד מהשהיית נטפרי.
+// מצב נטפרי לכל מסגרת, והעדפת תמונות נפרדת במסגרת Gmail.
 (() => {
-  if (location.protocol !== 'https:' || location.hostname !== 'mail.google.com') return;
-  if (globalThis.__shomerGmailPolicy) return;
+  if (globalThis.__shomerNetworkPolicy) return;
+  const gmail = location.protocol === 'https:' && location.hostname === 'mail.google.com';
 
   let paused = false;
   let images = true;
   let revision = 0;
-  let ready = false;
+  let ready = !gmail;
   const listeners = new Set();
 
   function notifyListener(listener) {
@@ -19,7 +19,7 @@
 
   function syncPause() {
     const current = revision;
-    chrome.runtime.sendMessage({ type: 'shomer:gmailPause' }).then((state) => {
+    chrome.runtime.sendMessage({ type: 'shomer:networkPause' }).then((state) => {
       if (current !== revision || typeof state?.paused !== 'boolean') return;
       paused = state.paused;
       notify();
@@ -27,23 +27,23 @@
   }
 
   chrome.runtime.onMessage.addListener((message) => {
-    if (message?.type !== 'shomer:gmailPauseChanged') return;
+    if (message?.type !== 'shomer:networkPauseChanged') return;
     revision++;
     paused = message.paused === true;
     notify();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.gmailFilters) return;
+    if (!gmail || area !== 'local' || !changes.gmailFilters) return;
     ready = true;
     images = changes.gmailFilters.newValue?.images !== false;
     notify();
   });
 
-  globalThis.__shomerGmailPolicy = (listener) => {
+  globalThis.__shomerNetworkPolicy = (listener) => {
     listeners.add(listener);
     queueMicrotask(() => notifyListener(listener));
   };
-  chrome.storage.local.get({ gmailFilters: {} }).then(({ gmailFilters }) => {
+  if (gmail) chrome.storage.local.get({ gmailFilters: {} }).then(({ gmailFilters }) => {
     if (ready) return;
     ready = true;
     images = gmailFilters.images !== false;

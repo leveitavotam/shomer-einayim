@@ -15,7 +15,7 @@ const OFFSCREEN_PATH = 'offscreen.html';
 let creating = null;
 
 async function ensureOffscreen() {
-  if (await chrome.offscreen.hasDocument()) return;
+  if (await chrome.offscreen.hasDocument() || paused) return;
   if (!creating) {
     blocklistSent = null;                 // מסמך חדש – צריך לשלוח לו שוב את רשימת החסימה (D42)
     creating = chrome.offscreen.createDocument({
@@ -93,17 +93,37 @@ function saveGmailFilters(change) {
   return task;
 }
 
-async function handleVerify(url, displayPx, page, partition, artwork) {
-  if (await isPaused()) return { ok: false, reason: 'netfree-paused' };
+const pausedVerification = { ok: false, reason: 'netfree-paused' };
+
+async function verifyImage(url, displayPx, page, partition, artwork, signal) {
   // גם במצב "חסימה מלאה" פונים למנוע – רק כדי לקבל את מידות התמונה לתמונה החלופית.
   const mode = await getMode();
   const level = await getLevel();
+  if (signal.aborted) return pausedVerification;
   await ensureOffscreen();
+  if (signal.aborted) return pausedVerification;
   await syncBlocklist();          // חובה לפני בדיקה: אחרת תמונה מדווחת עלולה לעבור (fail-closed)
+  if (signal.aborted) return pausedVerification;
   if (blockedUrls.has(url)) return { ok: false, reason: 'reported' };
   const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'verify', url, mode, displayPx, page, level, partition, artwork });
   if (res && mode === 'block-all') { res.ok = false; delete res.dataUrl; }   // חגורת ביטחון
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
+}
+
+async function handleVerify(url, displayPx, page, partition, artwork) {
+  await readPolicy;
+  if (paused) return pausedVerification;
+  const { signal } = activeChecks;
+  let cancel;
+  const cancelled = new Promise((resolve) => {
+    cancel = () => resolve(pausedVerification);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, verifyImage(url, displayPx, page, partition, artwork, signal)]);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -114,8 +134,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     refreshNetworkPolicy().then(({ paused }) => sendResponse({ paused }), () => sendResponse({ paused: false }));
     return true;
   }
-  if (msg.type === 'shomer:gmailPause') {
-    if (!isGmailDocument(_sender.url)) return false;
+  if (msg.type === 'shomer:networkPause') {
     isPaused().then((paused) => sendResponse({ paused }));
     return true;
   }
@@ -220,6 +239,10 @@ async function protectOpenTabs() {
     const target = { tabId: tab.id, documentIds: documents.map(({ documentId }) => documentId) };
     await chrome.scripting.executeScript({ target, files: filterScripts[0].js, world: 'MAIN' }).catch(() => {});
     await chrome.scripting.executeScript({ target, files: filterScripts[1].js }).catch(() => {});
+    if (isGmailDocument(tab.url) && new URL(tab.url).pathname.startsWith('/mail/')) {
+      await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: filterScripts[3].css }).catch(() => {});
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: filterScripts[3].js }).catch(() => {});
+    }
   }
 }
 
@@ -247,6 +270,7 @@ const NETFREE_ALLOW_RULE = 9100;
 const NETFREE_ALARM = 'check-netfree';
 const scriptIds = filterScripts.map(({ id }) => id);
 let paused = false;
+let activeChecks = new AbortController();
 let policyQueue = Promise.resolve();
 let networkStatus;
 let checkedAt = 0;
@@ -293,10 +317,13 @@ async function applyNetworkPolicy(nextPaused) {
       throw error;
     }
     paused = true;
-    await updateToolbar();
-    await notifyGmailPause(true);
-    await chrome.privacy.services.searchSuggestEnabled.clear({}).catch(() => {});
-    if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument().catch(() => {});
+    activeChecks.abort();
+    await Promise.all([
+      updateToolbar(),
+      notifyNetworkPause(true),
+      chrome.privacy.services.searchSuggestEnabled.clear({}).catch(() => {}),
+      closeVerifier()
+    ]);
     return;
   }
   const missing = filterScripts.filter(({ id }) => !registeredIds.has(id));
@@ -306,18 +333,23 @@ async function applyNetworkPolicy(nextPaused) {
   if (paused) await dnr.updateSessionRules({ removeRuleIds: [NETFREE_ALLOW_RULE] });
   paused = false;
   if (wasPaused) {
-    await updateToolbar();
-    await notifyGmailPause(false);
+    activeChecks = new AbortController();
+    await Promise.all([updateToolbar(), notifyNetworkPause(false)]);
   }
   await disableSearchSuggestions();
   ensureOffscreen().catch(() => {});
   if (needsProtection) protectOpenTabs().catch(() => {});
 }
 
-async function notifyGmailPause(paused) {
-  const tabs = await chrome.tabs.query({ url: 'https://mail.google.com/*' }).catch(() => []);
+async function closeVerifier() {
+  await creating?.catch(() => {});
+  if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument().catch(() => {});
+}
+
+async function notifyNetworkPause(paused) {
+  const tabs = await chrome.tabs.query({}).catch(() => []);
   await Promise.allSettled(tabs.filter((tab) => tab.id != null && !tab.discarded)
-    .map((tab) => chrome.tabs.sendMessage(tab.id, { type: 'shomer:gmailPauseChanged', paused })));
+    .map((tab) => chrome.tabs.sendMessage(tab.id, { type: 'shomer:networkPauseChanged', paused })));
 }
 
 async function reloadOpenWebTabs() {
@@ -477,9 +509,13 @@ chrome.storage.onChanged.addListener((ch) => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.type !== 'shomer:siteCheck') return false;
   (async () => {
-    if (await isPaused()) return { verdict: 'allow', reason: 'netfree-paused' };
-    return (sender.frameId === 0 && searchBlocked(msg.url)) || checkSite(msg.host);
+    await readPolicy;
+    if (paused) return { verdict: 'allow', reason: 'netfree-paused' };
+    const { signal } = activeChecks;
+    const decision = await ((sender.frameId === 0 && searchBlocked(msg.url)) || checkSite(msg.host));
+    return signal.aborted ? { verdict: 'allow', reason: 'netfree-paused' } : decision;
   })().then(async (d) => {
+    if (paused) d = { verdict: 'allow', reason: 'netfree-paused' };
     sendResponse({ verdict: d.verdict, reason: d.reason });
     if (d.verdict === 'block' && sender.tab && sender.tab.id != null && sender.frameId === 0) {
       await chrome.tabs.update(sender.tab.id, { url: blockedPage(msg.url, d.reason) });

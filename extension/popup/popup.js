@@ -12,7 +12,7 @@ netFreeToggle.addEventListener('change', async () => {
       type: 'shomer:setFilterOnNetFree', enabled: netFreeToggle.checked
     });
     if (!result || result.error) throw new Error('NetFree setting failed');
-    $('netfree-status').textContent = 'יש לרענן לשוניות שכבר פתוחות כדי להחיל את השינוי במלואו.';
+    $('netfree-status').textContent = '';
   } catch {
     $('netfree-status').textContent = 'עדכון הגדרת נטפרי נכשל.';
   } finally {
@@ -64,9 +64,6 @@ async function refresh() {
   if (s.paused) {
     engine.textContent = 'מושהה – זוהה חיבור נטפרי';
     engine.className = '';
-    if (!$('netfree-status').textContent) {
-      $('netfree-status').textContent = 'לשוניות שכבר פתוחות עשויות להזדקק לרענון.';
-    }
   } else if (s.modelReady) {
     engine.textContent = 'פעיל';
     engine.className = 'ok';

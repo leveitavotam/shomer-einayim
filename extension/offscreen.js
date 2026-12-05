@@ -130,6 +130,7 @@ function cacheGet(url) {
 function cachePut(url, v) {
   const size = (v.dataUrl ? v.dataUrl.length : 0) + url.length + 64;
   v.size = size;
+  cacheBytes -= cache.get(url)?.size || 0;
   cache.set(url, v);
   cacheBytes += size;
   for (const [k, old] of cache) {
@@ -397,8 +398,8 @@ async function handleVerify(url, mode, displayPx, level, partition = '', artwork
     if (res.ok) state.approved++; else state.blocked++;
     if (res.ok && res.relaxed) state.relaxed++;
     if (res.reason === 'reported') state.reported++;
-    const key = res.reason.split(':')[0];
-    state.reasons[key] = (state.reasons[key] || 0) + 1;
+    const reasonGroup = res.reason.split(':')[0];
+    state.reasons[reasonGroup] = (state.reasons[reasonGroup] || 0) + 1;
     // שגיאות זמניות (רשת, מודל לא מוכן) לא נשמרות במטמון
     if (res.ok || ['person', 'face', 'artwork', 'animated', 'unknown-format', 'block-all', 'reported'].includes(res.reason)) cachePut(key, res);
     return res;

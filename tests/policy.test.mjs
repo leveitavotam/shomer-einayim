@@ -29,7 +29,7 @@ test('shadow-DOM CSS in content.js matches hide.css', () => {
   const css = readFileSync(new URL('../extension/content/hide.css', import.meta.url), 'utf8');
   const js = readFileSync(new URL('../extension/content/content.js', import.meta.url), 'utf8');
   const embedded = js.match(/const SHADOW_CSS = `([\s\S]*?)`;/)[1];
-  assert.equal(strip(embedded), strip(css));
+  assert.equal(strip(embedded), strip(css).replace(/^@scope\(:root:not\(\[data-shomer-paused\]\)\)\{(.*)\}$/, '$1'));
 });
 
 test('tiles depend on displayed size: big image shown small = no tiles; shown big = tiles', () => {

@@ -251,7 +251,7 @@
     });
   } catch (_) { /* ignore */ }
 
-  globalThis.__shomerGmailPolicy?.((policy) => {
+  globalThis.__shomerNetworkPolicy?.((policy) => {
     if (paused === policy.paused) return;
     paused = policy.paused;
     if (paused) {

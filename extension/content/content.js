@@ -57,11 +57,14 @@ html[data-shomer-site-pending] {
 `;
 
   const gmail = location.protocol === 'https:' && location.hostname === 'mail.google.com';
+  let paused = false;
   let imagesEnabled = true;
   let gmailReady = !gmail;
   let partition = '';
   const originals = new WeakMap();
   const textRules = SHADOW_CSS.indexOf('[data-shomer-text-hidden]');
+  const shadowCss = new CSSStyleSheet();
+  shadowCss.replaceSync(SHADOW_CSS);
   const gmailImagesCss = gmail ? new CSSStyleSheet() : null;
   const gmailTextCss = gmail ? new CSSStyleSheet() : null;
   if (gmail) {
@@ -177,8 +180,10 @@ html[data-shomer-site-pending] {
   }
 
   async function verify(url, displayPx = 0, artwork = false) {
+    const revision = imagePolicyRevision;
     try {
       if (url.startsWith('blob:')) url = await blobUrlToDataUrl(url);
+      if (!imagesEnabled || revision !== imagePolicyRevision) return null;
       const res = await chrome.runtime.sendMessage({ type: 'shomer:verify', url, displayPx, partition, artwork });
       return res && typeof res === 'object' ? res : null;
     } catch (_) {
@@ -291,11 +296,13 @@ html[data-shomer-site-pending] {
     });
   } catch (_) { /* ignore */ }
 
-  globalThis.__shomerGmailPolicy?.(({ paused, images }) => {
-    gmailTextCss.replaceSync(paused ? '' : SHADOW_CSS.slice(textRules));
+  globalThis.__shomerNetworkPolicy?.(({ paused: nextPaused, images }) => {
+    paused = nextPaused;
+    syncDocumentStyle();
+    gmailTextCss?.replaceSync(paused ? '' : SHADOW_CSS.slice(textRules));
     const firstUpdate = !gmailReady;
     gmailReady = true;
-    setGmailImages(images);
+    setImagesEnabled(images);
     if (firstUpdate && images) scan(document);
   });
 
@@ -452,6 +459,7 @@ html[data-shomer-site-pending] {
 
   const MAX_RETRIES = 2;
   const retries = new WeakMap();
+  const retryTimers = new Set();
   function isTransient(res) {
     if (!res) return true;                                   // אין תשובה (למשל התוסף נטען מחדש)
     const r = String(res.reason || '');
@@ -498,7 +506,7 @@ html[data-shomer-site-pending] {
     } finally {
       if (requestTokens.get(img) === token) checking.delete(img);
     }
-    if (requestTokens.get(img) !== token) return;   // בינתיים התמונה השתנתה
+    if (!imagesEnabled || requestTokens.get(img) !== token || res?.reason === 'netfree-paused') return;   // בינתיים התמונה השתנתה
     if (revision !== imagePolicyRevision) {
       reprocessCount.set(img, Math.max(0, (reprocessCount.get(img) || 0) - 1));
       checkImg(img);
@@ -508,7 +516,11 @@ html[data-shomer-site-pending] {
       const n = (retries.get(img) || 0) + 1;
       retries.set(img, n);
       reprocessCount.set(img, Math.max(0, (reprocessCount.get(img) || 0) - 1));
-      setTimeout(() => { if (requestTokens.get(img) === token) checkImg(img); }, 2500 * n);
+      const timer = setTimeout(() => {
+        retryTimers.delete(timer);
+        if (requestTokens.get(img) === token) checkImg(img);
+      }, 2500 * n);
+      retryTimers.add(timer);
       return;
     }
     rememberImage(key, res);
@@ -541,7 +553,7 @@ html[data-shomer-site-pending] {
     clearImageInfo(img);
     const parent = img.parentElement;
     const sources = parent?.tagName === 'PICTURE' ? parent.querySelectorAll(':scope > source[srcset]') : [];
-    if (gmail && !isStillPinned(img)) {
+    if (!isStillPinned(img)) {
       const previous = originals.get(img);
       const oldPin = approved.get(img)?.pinned;
       const attributes = ORIGINAL_ATTRIBUTES.map((name, index) => {
@@ -682,10 +694,21 @@ html[data-shomer-site-pending] {
   }
 
   function onMutations(mutations) {
+    if (!imagesEnabled) {
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (node.nodeType === 1) resetImages(node);
+        }
+      }
+    }
     if (!gmailReady || !imagesEnabled) return;
     for (const m of mutations) {
       const t = m.target;
       if (m.type === 'attributes') {
+        if (m.attributeName === 'data-shomer-paused' && t === document.documentElement) {
+          if (t.hasAttribute('data-shomer-paused')) t.removeAttribute('data-shomer-paused');
+          continue;
+        }
         if (m.attributeName === OK_ATTR) {
           // רק התוסף מוסיף את הסימון; אם מישהו אחר הוסיף אותו – מסירים.
           if (t.hasAttribute(OK_ATTR) && !approved.has(t)) t.removeAttribute(OK_ATTR);
@@ -744,29 +767,13 @@ html[data-shomer-site-pending] {
   function attachRoot(root) {
     if (knownRoots.has(root)) return;
     knownRoots.add(root);
-    ensureShadowStyle(root);
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, gmail ? gmailImagesCss : shadowCss];
     observer.observe(root, OBSERVE_OPTS);
     root.addEventListener('error', onLoadOrError, true);
     root.addEventListener('load', onLoadOrError, true);
     root.addEventListener('contextmenu', onContextMenu, true);
     root.addEventListener('enterpictureinpicture', onPictureInPicture, true);
     scan(root);
-  }
-
-  function ensureShadowStyle(root) {
-    if (gmail) {
-      root.adoptedStyleSheets = [...root.adoptedStyleSheets, gmailImagesCss];
-      return;
-    }
-    if (root.querySelector && root.querySelector(':scope > style[data-shomer-style]')) return;
-    const style = document.createElement('style');
-    style.setAttribute('data-shomer-style', '');
-    style.textContent = SHADOW_CSS;
-    root.prepend(style);
-    // אם הדף מוחק את הסגנון – מחזירים אותו
-    new MutationObserver(() => {
-      if (!style.isConnected) { root.prepend(style); }
-    }).observe(root, { childList: true });
   }
 
   function onLoadOrError(e) {
@@ -777,9 +784,9 @@ html[data-shomer-site-pending] {
   function restoreImage(img) {
     const original = originals.get(img);
     const pinned = approved.get(img)?.pinned;
-    if (original && img.getAttribute('src') === pinned) {
+    if (original) {
       ORIGINAL_ATTRIBUTES.forEach((name, index) => {
-        if (name !== 'src' && img.hasAttribute(name)) return;
+        if (name === 'src' ? img.getAttribute(name) !== pinned : img.hasAttribute(name)) return;
         const value = original.attributes[index];
         if (value === null) img.removeAttribute(name);
         else img.setAttribute(name, value);
@@ -801,35 +808,49 @@ html[data-shomer-site-pending] {
     }
   }
 
-  function resetGmailImages(root) {
-    for (const el of root.querySelectorAll('*')) {
-      if (el.localName === 'video') {
-        if (imagesEnabled) guardVideo(el);
-        else {
-          globalThis.__shomerAudio?.unwatch(el);
-          if (pipDisabledByUs.delete(el)) el.disablePictureInPicture = false;
-        }
+  function resetImages(root) {
+    const elements = root.querySelectorAll('*');
+    if (root.nodeType === 1) resetElement(root);
+    for (const el of elements) resetElement(el);
+  }
+
+  function resetElement(el) {
+    if (el.localName === 'video') {
+      if (imagesEnabled) guardVideo(el);
+      else {
+        globalThis.__shomerAudio?.unwatch(el);
+        if (pipDisabledByUs.delete(el)) el.disablePictureInPicture = false;
       }
-      if (el.localName === 'img' || el.localName === 'input' || el.localName === 'svg') {
-        if (!imagesEnabled) restoreImage(el);
-        revoke(el);
-        requestTokens.delete(el);
-        reprocessCount.delete(el);
-        retries.delete(el);
-        if (imagesEnabled) handleElement(el);
-      }
-      if (el.shadowRoot) resetGmailImages(el.shadowRoot);
+    }
+    if (el.matches('img, input[type="image" i], svg')) {
+      if (!imagesEnabled) restoreImage(el);
+      revoke(el);
+      requestTokens.delete(el);
+      reprocessCount.delete(el);
+      retries.delete(el);
+      if (imagesEnabled) handleElement(el);
+    }
+    if (el.shadowRoot) {
+      attachRoot(el.shadowRoot);
+      resetImages(el.shadowRoot);
     }
   }
 
-  function setGmailImages(enabled) {
+  function syncDocumentStyle() {
+    document.documentElement?.toggleAttribute('data-shomer-paused', paused);
+    if (paused) document.documentElement?.removeAttribute('data-shomer-site-pending');
+  }
+
+  function setImagesEnabled(enabled) {
     if (imagesEnabled === enabled) return;
     imagesEnabled = enabled;
     invalidateImageCache();
-    // מחיצה חדשה גם במנוע הנסתר, כדי לבדוק מחדש את הבייטים לאחר מצב ללא סינון.
-    if (enabled) partition = crypto.randomUUID();
-    gmailImagesCss.replaceSync(enabled ? SHADOW_CSS.slice(0, textRules) : '');
-    resetGmailImages(document);
+    for (const timer of retryTimers) clearTimeout(timer);
+    retryTimers.clear();
+    if (enabled && gmail) partition = crypto.randomUUID();
+    shadowCss.replaceSync(enabled ? SHADOW_CSS : '');
+    gmailImagesCss?.replaceSync(enabled ? SHADOW_CSS.slice(0, textRules) : '');
+    resetImages(document);
   }
 
   // ---------------------------------------------------------------- דיווח על פספוס (D42)
@@ -887,5 +908,8 @@ html[data-shomer-site-pending] {
   document.addEventListener('enterpictureinpicture', onPictureInPicture, true);
   observer.observe(document, OBSERVE_OPTS);
   scan(document);
-  document.addEventListener('DOMContentLoaded', () => scan(document), { once: true });
+  document.addEventListener('DOMContentLoaded', () => {
+    syncDocumentStyle();
+    if (imagesEnabled) scan(document);
+  }, { once: true });
 })();

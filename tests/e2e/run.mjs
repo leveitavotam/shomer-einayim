@@ -54,7 +54,12 @@ execFileSync('python3', [path.join(here, 'make-fixtures.py'), fixtures], { stdio
 const types = { '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.html': 'text/html; charset=utf-8' };
 let diskImage = 'disk-gray.png';
 let netFreeAnswer = 'unavailable';
-const server = http.createServer((req, res) => {
+let rejectTransientImage = true;
+let delayedImageStarted;
+let releaseDelayedImage;
+const delayedImage = new Promise((resolve) => { releaseDelayedImage = resolve; });
+const delayedImageRequested = new Promise((resolve) => { delayedImageStarted = resolve; });
+const server = http.createServer(async (req, res) => {
   const u0 = new URL(req.url, 'http://x');
   const hostHdr = (req.headers.host || '').split(':')[0];
   if (u0.pathname === '/isnew') {
@@ -75,6 +80,20 @@ const server = http.createServer((req, res) => {
     return;
   }
   const p = decodeURIComponent(u0.pathname);
+  if (p === '/transient.png' || p === '/pause-pending.png') {
+    if (p === '/transient.png' && rejectTransientImage) {
+      res.writeHead(503, { 'cache-control': 'no-store' });
+      res.end();
+      return;
+    }
+    if (p === '/pause-pending.png') {
+      delayedImageStarted();
+      await delayedImage;
+    }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+    res.end(readFileSync(path.join(fixtures, 'red.png')));
+    return;
+  }
   if (p === '/disk-cache.png') {
     res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
     res.end(readFileSync(path.join(fixtures, diskImage)));
@@ -787,6 +806,36 @@ try {
   await openGmail.locator('#mail-image[data-shomer-ph]').waitFor();
   await openGmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
   await openGmail.evaluate(() => { window.shomerGmailTestMarker = true; });
+  const transient = () => request({ type: 'shomer:verify', url: base + 'transient.png', displayPx: 200 });
+  const failure = await transient();
+  if (failure?.ok !== false || !failure.reason.startsWith('fetch:')) {
+    throw new Error('Expected a temporary fetch error: ' + JSON.stringify(failure));
+  }
+  rejectTransientImage = false;
+  if ((await transient())?.reason !== 'person') throw new Error('Temporary error was cached');
+
+  const activePage = await ctx.newPage();
+  await activePage.goto(base);
+  await activePage.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
+  await activePage.evaluate(() => {
+    window.netFreeMarker = true;
+    const frame = document.createElement('iframe');
+    frame.id = 'pause-frame';
+    frame.src = '/';
+    document.body.prepend(frame);
+    const image = document.createElement('img');
+    image.id = 'pause-pending';
+    image.width = 200;
+    image.height = 150;
+    image.src = '/pause-pending.png';
+    document.body.prepend(image);
+  });
+  const subframe = activePage.frameLocator('#pause-frame');
+  await subframe.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
+  await activePage.locator('#pause-pending[data-shomer-ph]').waitFor();
+  await delayedImageRequested;
+  const pendingVerification = request({ type: 'shomer:verify', url: base + 'pause-pending.png', displayPx: 200 });
+
   const newTabUrl = `chrome-extension://${extId}/newtab/newtab.html`;
   const newTab = await ctx.newPage();
   await newTab.goto(newTabUrl);
@@ -794,6 +843,23 @@ try {
   netFreeAnswer = '1';
   const paused = await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
   if (!paused?.paused) throw new Error('NetFree did not pause filtering: ' + JSON.stringify(paused));
+  const cancelled = await pendingVerification;
+  if (cancelled?.reason !== 'netfree-paused') {
+    throw new Error('Expected the outstanding verification to be cancelled: ' + JSON.stringify(cancelled));
+  }
+  releaseDelayedImage();
+  await activePage.waitForFunction(() => {
+    const restored = (image, src) => image.naturalWidth && image.getAttribute('src') === src &&
+      !image.hasAttribute('data-shomer-ph') && getComputedStyle(image).opacity === '1';
+    return window.netFreeMarker &&
+      restored(document.querySelector('#person'), '/red.png') &&
+      restored(document.querySelector('#pause-pending'), '/pause-pending.png') &&
+      restored(window.__shadowImg, '/red.png?shadow') &&
+      !document.querySelector('#person').hasAttribute('title') &&
+      document.querySelector('#pic source').getAttribute('srcset') === '/red.png' &&
+      getComputedStyle(document.querySelector('#bg')).backgroundImage !== 'none';
+  });
+  await subframe.locator('#person:not([data-shomer-ph])[src="/red.png"]').waitFor();
   const toolbarTitle = () => sw.evaluate(() => chrome.action.getTitle({}));
   if (!(await toolbarTitle()).includes('מושהה בנטפרי')) throw new Error('Toolbar should indicate NetFree pause');
   await openGmail.locator('#mail-text').waitFor({ state: 'visible' });
@@ -817,6 +883,10 @@ try {
   await openGmail.locator('#mail-image[data-shomer-ph]').waitFor();
   await openGmail.locator('#mail-text[data-shomer-text-hidden]').waitFor({ state: 'attached' });
   if (!await openGmail.evaluate(() => window.shomerGmailTestMarker)) throw new Error('Gmail was reloaded');
+  await activePage.locator('#pause-pending[data-shomer-ph][data-shomer-title]').waitFor();
+  await subframe.locator('#person[data-shomer-ph][data-shomer-title]').waitFor();
+  if (!await activePage.evaluate(() => window.netFreeMarker)) throw new Error('Ordinary tab was reloaded');
+  await activePage.close();
   await openGmail.close();
   await netFreePage.reload();
   await netFreePage.locator('#person[data-shomer-ph]').waitFor();

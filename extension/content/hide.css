@@ -7,6 +7,7 @@
  * אותו טקסט מוטמע גם ב-content.js עבור Shadow DOM – לשמור על סנכרון!
  */
 
+@scope (:root:not([data-shomer-paused])) {
 img:not([data-shomer-ok]),
 input[type="image" i]:not([data-shomer-ok]),
 svg:not([data-shomer-ok]):not(svg svg) {
@@ -54,4 +55,5 @@ html[data-shomer-mark] input[data-shomer-ok][data-shomer-relaxed]:not([data-shom
 /* חסימת אתרים: הדף מוסתר עד שהרקע מחליט על האתר (שבריר שנייה; בכניסה הבאה מהמטמון) */
 html[data-shomer-site-pending] {
   opacity: 0 !important;
+}
 }

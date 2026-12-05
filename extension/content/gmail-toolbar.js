@@ -139,7 +139,7 @@
   document.addEventListener('load', (event) => {
     if (event.target instanceof Element && event.target.closest(toolbar)) scheduleRefresh();
   }, true);
-  globalThis.__shomerGmailPolicy?.(({ images }) => {
+  globalThis.__shomerNetworkPolicy?.(({ images }) => {
     imagesEnabled = images;
     refresh();
   });
