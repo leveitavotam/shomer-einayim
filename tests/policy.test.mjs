@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decide, tilesFor, POLICY, displayBucket } from '../extension/lib/policy.js';
+import { decide, tilesFor, POLICY, displayBucket, leaseFresh, NETFREE_LEASE } from '../extension/lib/policy.js';
 
 test('decide: any person or face blocks', () => {
   assert.equal(decide({ persons: 0, faces: 0 }).ok, true);
@@ -96,4 +96,16 @@ test('level changes: only moving to a more lenient level needs confirmation', ()
   assert.equal(isMoreLenient('strict', 'strict'), false);
   assert.equal(normalizeLevel('lenient'), 'lenient');
   assert.equal(normalizeLevel('__proto__'), 'strict');
+});
+
+test('D61: NetFree lease is fresh only for a confirmed, recent, non-future check', () => {
+  const now = 1_000_000;
+  const { LEASE_MS, RENEW_MS, HOLD_MS } = NETFREE_LEASE;
+  assert.equal(leaseFresh(0, now), false, 'no confirmation');
+  assert.equal(leaseFresh(now, now), true);
+  assert.equal(leaseFresh(now - LEASE_MS + 1, now), true);
+  assert.equal(leaseFresh(now - LEASE_MS, now), false, 'expired at exactly LEASE_MS');
+  assert.equal(leaseFresh(now + 5, now), false, 'clock moved back');
+  assert.ok(RENEW_MS * 2 < LEASE_MS, 'at least two renewals fit in a lease');
+  assert.ok(HOLD_MS > 2500, 'hold waits longer than the NetFree request timeout');
 });

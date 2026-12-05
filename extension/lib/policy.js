@@ -124,3 +124,15 @@ export function decide(found, thr = LEVELS[DEFAULT_LEVEL]) {
 export function displayBucket(displayPx) {
   return displayPx > 0 && displayPx <= POLICY.tileThresholdPx ? 'S' : 'L';
 }
+
+// D61: השהיה בנטפרי היא אישור זמני. דף חושף תוכן רק כשאישור נטפרי התקבל לפני פחות מ-LEASE_MS.
+// הרקע בודק מחדש כשהאישור ותיק מ-RENEW_MS, ולשונית גלויה שואלת כל RENEW_MS.
+export const NETFREE_LEASE = Object.freeze({ LEASE_MS: 12000, RENEW_MS: 4000, HOLD_MS: 4000 });
+
+/**
+ * האם אישור נטפרי עדיין בתוקף.
+ * @param {number} confirmedAt זמן האישור האחרון (Date.now), 0 = אין אישור
+ */
+export function leaseFresh(confirmedAt, now, leaseMs = NETFREE_LEASE.LEASE_MS) {
+  return confirmedAt > 0 && now >= confirmedAt && now - confirmedAt < leaseMs;
+}

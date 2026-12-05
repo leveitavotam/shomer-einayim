@@ -58,6 +58,7 @@ html[data-shomer-site-pending] {
 
   const gmail = location.protocol === 'https:' && location.hostname === 'mail.google.com';
   let paused = false;
+  let held = false;              // D61: השהיה שהאישור שלה פג – מסתירים הכול עד תשובה טרייה
   let imagesEnabled = true;
   let gmailReady = !gmail;
   let partition = '';
@@ -296,13 +297,15 @@ html[data-shomer-site-pending] {
     });
   } catch (_) { /* ignore */ }
 
-  globalThis.__shomerNetworkPolicy?.(({ paused: nextPaused, images }) => {
+  globalThis.__shomerNetworkPolicy?.(({ paused: nextPaused, held: nextHeld, images }) => {
     paused = nextPaused;
+    held = nextPaused && nextHeld === true;
     syncDocumentStyle();
-    gmailTextCss?.replaceSync(paused ? '' : SHADOW_CSS.slice(textRules));
+    gmailTextCss?.replaceSync(revealed() ? '' : SHADOW_CSS.slice(textRules));
     const firstUpdate = !gmailReady;
     gmailReady = true;
     setImagesEnabled(images);
+    syncHeldCss();
     if (firstUpdate && images) scan(document);
   });
 
@@ -692,6 +695,11 @@ html[data-shomer-site-pending] {
   }
 
   function onMutations(mutations) {
+    // רק התוסף מסמן השהיה, ורק כשיש אישור טרי.
+    for (const m of mutations) {
+      if (m.type === 'attributes' && m.attributeName === 'data-shomer-paused' && m.target === document.documentElement &&
+          !revealed() && m.target.hasAttribute('data-shomer-paused')) m.target.removeAttribute('data-shomer-paused');
+    }
     if (!imagesEnabled) {
       for (const m of mutations) {
         for (const node of m.addedNodes) {
@@ -837,9 +845,22 @@ html[data-shomer-site-pending] {
     }
   }
 
+  // D61: הדף מוצג בלי סינון רק כשיש אישור נטפרי טרי.
+  function revealed() {
+    return paused && !held;
+  }
+
   function syncDocumentStyle() {
-    document.documentElement?.toggleAttribute('data-shomer-paused', paused);
-    if (paused) document.documentElement?.removeAttribute('data-shomer-site-pending');
+    document.documentElement?.toggleAttribute('data-shomer-paused', revealed());
+    if (revealed()) document.documentElement?.removeAttribute('data-shomer-site-pending');
+  }
+
+  // בהמתנה התמונות לא עוברות בדיקה, אבל שכבת ההסתרה חלה גם בתוך Shadow DOM וב-Gmail.
+  function syncHeldCss() {
+    if (imagesEnabled) return;
+    const hide = held && paused;
+    shadowCss.replaceSync(hide ? SHADOW_CSS : '');
+    gmailImagesCss?.replaceSync(hide ? SHADOW_CSS.slice(0, textRules) : '');
   }
 
   function setImagesEnabled(enabled) {
