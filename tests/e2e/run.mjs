@@ -964,11 +964,12 @@ try {
   netFreeAnswer = '1';
   await request({ type: 'shomer:setFilterOnNetFree', enabled: false });
   await revealedOriginal();
-  const hiddenOnOffline = await leasePage.evaluate(() => new Promise((resolve) => {
+  // בודקים מיד אחרי האירוע, באותה משימה. תשובת אישור מהירה מהרקע עשויה להחזיר את התצוגה עוד לפני הפריים הבא.
+  const hiddenOnOffline = await leasePage.evaluate(() => {
     window.dispatchEvent(new Event('offline'));
-    requestAnimationFrame(() => resolve(!document.documentElement.hasAttribute('data-shomer-paused') &&
-      getComputedStyle(document.querySelector('#person')).opacity === '0'));
-  }));
+    return !document.documentElement.hasAttribute('data-shomer-paused') &&
+      getComputedStyle(document.querySelector('#person')).opacity === '0';
+  });
   if (!hiddenOnOffline) { failures++; console.log('✗ D61: content was not hidden immediately on a network change'); }
   await revealedOriginal();
   netFreeAnswer = 'unavailable';
