@@ -694,7 +694,7 @@ try {
   const tset = JSON.parse(JSON.stringify(vmctx.__shomerText.DEFAULTS));
   tset.sites.general.push('127.0.0.1');
   tset.words.regular['אישי'] = ['ביטוי אישי לבדיקה'];
-  await sw.evaluate(async (s) => { await chrome.storage.local.set({ textFilter: s, textReports: [], textLog: [] }); }, tset);
+  await sw.evaluate(async (s) => { await chrome.storage.local.set({ textFilter: s, textReports: [] }); }, tset);
   const news = await ctx.newPage();
   await news.goto(base + 'news.html');
   await news.waitForTimeout(2500);
@@ -728,8 +728,9 @@ try {
   if (await opt.locator('#open-options, #words-regular, #words-strict').count()) {
     failures++; console.log('✗ removed options page controls found in popup');
   }
-  const logLen = await sw.evaluate(async () => (await chrome.storage.local.get({ textLog: [] })).textLog.length);
-  if (logLen < 4) { failures++; console.log('✗ text log', logLen); } else console.log(`✓ text log (${logLen} entries, incl. exempt)`);
+  // D63: אין יומן טקסט
+  const hasLog = await sw.evaluate(async () => 'textLog' in await chrome.storage.local.get('textLog'));
+  if (hasLog) { failures++; console.log('✗ text log is still written (D63)'); } else console.log('✓ no text log is stored (D63)');
   if (shot) await opt.screenshot({ path: shot.replace(/\.png$/, '-options.png'), fullPage: true });
 
   // יומן ההחלטות (משמש את בודק האתרים)

@@ -589,6 +589,8 @@ chrome.webNavigation.onReferenceFragmentUpdated.addListener(onSearchNav);
 // בעדכון גרסה: מסירים עותקים ישנים של מילים מובנות מההגדרות האישיות.
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason !== 'update') return;
+  // D63: יומן הטקסט הופסק. מוחקים את מה שנשמר בגרסאות קודמות.
+  chrome.storage.local.remove('textLog').catch(() => {});
   try {
     const { textFilter } = await chrome.storage.local.get('textFilter');
     if (textFilter) await chrome.storage.local.set({ textFilter: T.mergeSettings(textFilter, T.DEFAULTS) });

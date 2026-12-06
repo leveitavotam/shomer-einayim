@@ -227,6 +227,8 @@ function drawTile(source, t) {
 // מצב אבחון (רק לבודק האתרים האוטומטי, D37): בודקים את כל האריחים בשני הגלאים בלי לעצור מוקדם,
 // ורושמים כל זיהוי (ציון, גודל יחסי, אריח). ההחלטה עצמה זהה: חסום אם יש אדם או פנים באחד האריחים.
 let diagDetail = false;
+// D64: מדידה בלבד (בודק האתרים). ציון ציור לכל תמונה שאושרה, בלי לשנות את ההחלטה.
+let artProbe = false;
 
 // thr: ספי הדרגה. עוצרים מוקדם רק כשיש זיהוי שחוסם; לתמונה שתאושר כל האריחים נבדקים בכל מקרה,
 // ולכן maxPerson/maxFace הם הציונים הגבוהים ביותר בתמונה כולה (D41).
@@ -373,6 +375,18 @@ async function check(url, mode, displayPx, level, reload, artwork) {
       verdict = blocked('artwork-check-error');
     }
   }
+  if (artProbe && !artwork && verdict.ok && verdict.reason !== 'tiny') {
+    const t1 = performance.now();
+    try {
+      const probe = await enqueue(async () => {
+        const { scoreArtwork } = await import('./lib/artwork.mjs');
+        return scoreArtwork(decoded.source, decoded.w, decoded.h);
+      });
+      verdict = { ...verdict, artProbe: probe, artMs: performance.now() - t1 };
+    } catch (_) {
+      verdict = { ...verdict, artProbe: -1 };
+    }
+  }
   const result = done(verdict);
   if (diskKey && ['no-person', 'tiny', 'person', 'face', 'artwork'].includes(result.reason)) {
     await writeImageDecision(diskKey, { ...result, thr });
@@ -427,7 +441,9 @@ function logVerdict(msg, res, ms) {
     cached: res.cached,
     level: normalizeLevel(msg.level),
     ...(res.ok && typeof res.pmax === 'number' ? { pmax: res.pmax, fmax: res.fmax, relaxed: !!res.relaxed } : {}),
-    ...(res.det ? { det: res.det, tiles: res.tiles, pmax: res.pmax, fmax: res.fmax } : {})
+    ...(res.det ? { det: res.det, tiles: res.tiles, pmax: res.pmax, fmax: res.fmax } : {}),
+    ...(typeof res.artProbe === 'number' ? { art: Math.round(res.artProbe * 1000) / 1000, artMs: Math.round(res.artMs || 0) } : {}),
+    ...(typeof res.artworkScore === 'number' ? { art: Math.round(res.artworkScore * 1000) / 1000 } : {})
   });
   if (verdictLog.length > LOG_MAX) verdictLog.splice(0, verdictLog.length - LOG_MAX);
 }
@@ -441,8 +457,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'diag') {
     diagDetail = !!msg.detail;
+    artProbe = !!msg.artProbe;
     cache.clear();
-    sendResponse({ diagDetail });
+    sendResponse({ diagDetail, artProbe });
     return false;
   }
   if (msg.type === 'blocklist') {

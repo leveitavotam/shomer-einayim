@@ -64,6 +64,9 @@ lines.push(`- מנוע: ${report.engine && report.engine.modelReady ? 'פעיל'
 lines.push(`- חוות דעת שנייה: DETR ResNet-50. "חשד לפספוס" = הוצגה והמודל הגדול רואה אדם ≥${pct(LEAK)}. "חשד לחסימה שגויה" = נחסמה בגלל אדם/פנים והמודל הגדול רואה אדם <${pct(CLEAR)}.`, '');
 
 const totals = { checked: 0, approved: 0, blocked: 0, leaks: 0, falseBlocks: 0, secondErrors: 0 };
+// D64: ניסוי בדיקת ציורים בכל האתרים. לכל סף: כמה תמונות שאושרו היו נחסמות, וכמה מהן המודל הגדול רואה בהן אדם.
+const ART_THR = [0.3, 0.4, 0.5];
+const art = { probed: 0, ms: [], byThr: Object.fromEntries(ART_THR.map((t) => [t, { blocked: 0, person: 0, clear: 0 }])) };
 
 for (const site of report.sites) {
   lines.push(`## ${site.host}`, '');
@@ -105,6 +108,27 @@ for (const site of report.sites) {
   totals.leaks += leaks.length;
   totals.falseBlocks += falseBlocks.length;
 
+  const probed = entries.filter((e) => e.ok && typeof e.art === 'number' && e.art >= 0);
+  if (probed.length) {
+    art.probed += probed.length;
+    for (const e of probed) if (e.artMs > 0) art.ms.push(e.artMs);
+    const row = ART_THR.map((t) => {
+      const hit = probed.filter((e) => e.art >= t);
+      const b = art.byThr[t];
+      b.blocked += hit.length;
+      b.person += hit.filter((e) => e.second && e.second.person >= LEAK).length;
+      b.clear += hit.filter((e) => e.second && typeof e.second.person === 'number' && e.second.person < CLEAR).length;
+      return `≥${pct(t)}: ${hit.length}`;
+    });
+    lines.push(`- **ניסוי ציורים:** מתוך ${probed.length} תמונות שאושרו ונבדקו, היו נחסמות ${row.join(' · ')}`);
+    const top = probed.filter((e) => e.art >= 0.4).sort((a, b) => b.art - a.art);
+    if (top.length) {
+      lines.push('', `#### היו נחסמות בבדיקת ציורים (סף 40%)`, '', '| ציור | מודל גדול | מידות | כתובת |', '|---|---|---|---|');
+      for (const e of top) lines.push(`| ${pct(e.art)} | ${pct(e.second && e.second.person)} | ${e.w}×${e.h} | ${e.url} |`);
+      lines.push('');
+    }
+  }
+
   for (const k of ['person', 'face']) {
     const s = scoreHist[k].filter((v) => typeof v === 'number').sort((a, b) => a - b);
     if (s.length) lines.push(`- ודאות התוסף בחסימות "${k}": מינימום ${pct(s[0])}, חציון ${pct(s[Math.floor(s.length / 2)])}, מקסימום ${pct(s[s.length - 1])} (${s.length})`);
@@ -123,6 +147,15 @@ for (const site of report.sites) {
 }
 
 lines.splice(5, 0, `- **סיכום:** ${totals.checked} נבדקו, ${totals.approved} הוצגו, ${totals.blocked} נחסמו · **חשד לפספוס: ${totals.leaks}** · חשד לחסימה שגויה: ${totals.falseBlocks} · שגיאות בחוות דעת שנייה: ${totals.secondErrors}`, '');
+if (art.probed) {
+  const ms = art.ms.sort((a, b) => a - b);
+  const rows = ART_THR.map((t) => {
+    const b = art.byThr[t];
+    return `≥${pct(t)}: ${b.blocked} (${pct(b.blocked / art.probed)}; מודל גדול רואה אדם ב-${b.person}, לא רואה ב-${b.clear})`;
+  });
+  lines.splice(6, 0, `- **ניסוי ציורים (D64):** ${art.probed} תמונות שאושרו נבדקו גם בבדיקת הציורים. היו נחסמות: ${rows.join(' · ')}. זמן: חציון ${ms[Math.floor(ms.length / 2)] ?? '–'} מ"ש, 90% ${ms[Math.floor(ms.length * 0.9)] ?? '–'} מ"ש`, '');
+  totals.art = { probed: art.probed, byThr: art.byThr, msMedian: ms[Math.floor(ms.length / 2)] ?? null };
+}
 report.totals = totals;
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
 writeFileSync(path.join(out, 'summary.md'), lines.join('\n'));
