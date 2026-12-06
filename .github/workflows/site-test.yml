@@ -22,7 +22,7 @@ on:
       art:
         description: 'מודל הציורים בכל תמונה שאושרה (probe, בלי לשנות החלטה) או כבוי (off), להשוואת עומס'
         type: choice
-        options: [probe, off]
+        options: ['probe', 'off']
         default: probe
       second:
         description: 'חוות דעת שנייה (DETR). אפשר לכבות בריצת השוואה'
