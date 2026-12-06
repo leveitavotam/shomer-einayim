@@ -18,29 +18,6 @@
   let debugMode = true;
   let paused = false;
 
-  // ---------------------------------------------------------------- יומן מקומי (נכתב באצוות)
-  let pendingLog = [];
-  let logTimer = null;
-  function logDecision(d, container) {
-    pendingLog.push({
-      t: Date.now(), url: location.href.slice(0, 300), host, group: d.group, action: d.action, why: d.why || '',
-      cat: d.cat || '', term: d.term || '', exception: d.exception || '', torah: d.torah || 0,
-      snippet: textOf(container, 240).trim()
-    });
-    if (!logTimer) logTimer = setTimeout(flushLog, 2000);
-  }
-  function flushLog() {
-    logTimer = null;
-    const batch = pendingLog; pendingLog = [];
-    if (!batch.length) return;
-    try {
-      chrome.storage.local.get({ textLog: [] }).then((v) => {
-        const all = (v.textLog || []).concat(batch).slice(-1500);
-        chrome.storage.local.set({ textLog: all });
-      }, () => {});
-    } catch (_) { /* ignore */ }
-  }
-
   // ---------------------------------------------------------------- איתור "הכתבה" סביב הטקסט
   const CARD = 'li,[class*="card" i],[class*="item" i],[class*="teaser" i],[class*="story" i],[class*="post" i],[class*="article" i]';
   function containerFor(el) {
@@ -175,7 +152,6 @@
     decided.set(container, text);
     const d = T.decide(text, host, compiled);
     if (d.action === 'none') return;
-    logDecision(d, container);
     if (d.action === 'hide') hide(container, d, text);
   }
 

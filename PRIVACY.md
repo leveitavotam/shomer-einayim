@@ -29,8 +29,9 @@
 - **הגדרות:** מצב סינון, דרגת חסימה, הגדרות נטפרי ו-Gmail.
 - **מטמון של בדיקות תמונה:** טביעה (hash) של כל תמונה שנבדקה, ולצידה ההכרעה וציוני הזיהוי, כדי לא לבדוק אותה שוב. התמונות עצמן לא נשמרות.
 - **מטמון של בדיקות אתרים:** שמות אתרים וההכרעה לגביהם (מותר או חסום).
-- **יומן של סינון הטקסט:** כשהתוסף מסתיר כתבה בגלל מילים רגישות, נשמרים כתובת הדף, הסיבה וקטע קצר מהטקסט שהוסתר. נשמרות 1,500 הרשומות האחרונות בלבד.
-- **דיווחים שלך:** תמונות שדיווחת שהיו צריכות להיחסם (כתובת התמונה וטביעה שלה), ודיווחים על טקסט.
+- **דיווחים שלך:** תמונות שדיווחת שהיו צריכות להיחסם (כתובת התמונה וטביעה שלה), ודיווחים שלך על טקסט שהוסתר בטעות (כתובת הדף וקטע מהטקסט).
+
+התוסף לא שומר יומן של הדפים שבהם גלשת או של מה שהוסתר בהם.
 
 ## הרשאות
 התוסף מבקש גישה לכל האתרים, כי עליו לסנן תמונות בכל אתר. הוא משתמש בגישה הזו רק לסינון, כמתואר כאן.
@@ -74,8 +75,9 @@ All of the following is kept in the extension's local browser storage, never lea
 - **Settings:** filtering mode, blocking level, NetFree and Gmail settings.
 - **Image check cache:** a hash of each checked image with its decision and detection scores, to avoid re-checking it. The images themselves are not stored.
 - **Website check cache:** hostnames and their decision (allowed or blocked).
-- **Text filter log:** when the extension hides an article because of sensitive words, it stores the page address, the reason and a short excerpt of the hidden text. Only the latest 1,500 entries are kept.
-- **Your reports:** images you reported as should-have-been-blocked (image address and hash), and text reports.
+- **Your reports:** images you reported as should-have-been-blocked (image address and hash), and your reports of text hidden by mistake (page address and a text excerpt).
+
+The extension keeps no log of the pages you visit or of what was hidden on them.
 
 ## Permissions
 The extension requests access to all websites because it must filter images on every site. It uses this access only for filtering, as described here.
