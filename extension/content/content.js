@@ -108,12 +108,9 @@ html[data-shomer-site-pending] {
     imageCacheBytes = 0;
   }
 
-  function isArtwork(img) {
-    if (location.protocol !== 'https:' || !['gordonart.co.il', 'www.gordonart.co.il'].includes(location.hostname)) return false;
-    const gallery = img.closest('.woocommerce-product-gallery, .product-gallery');
-    if (gallery) return true;
-    return location.pathname.startsWith('/product-category/') &&
-      !!img.closest('.products .product');
+  // D65: בכל תמונה באתר הגלריה, ולא רק ברשת המוצרים. ציור דמות שהוצג בקטגוריה לא היה בתוך '.products .product'.
+  function isArtwork(_img) {
+    return location.protocol === 'https:' && ['gordonart.co.il', 'www.gordonart.co.il'].includes(location.hostname);
   }
 
   function cacheKey(url, displayPx, artwork) {
