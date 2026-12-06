@@ -78,7 +78,6 @@ extension/
   lib/sites.js           חסימת אתרים: רשימות, שם חשוד, פענוח DoH
   blocked/               דף "האתר נחסם"
   rules/safesearch.json  חיפוש בטוח כפוי
-  options/               הגדרות סינון טקסט, דיווחים, ייצוא/ייבוא
   content/content.js     מציאת תמונות, בקשת בדיקה, נעיצה, ביטול אישור
   newtab/                דף לשונית חדשה נקי
   content/main-world.js  פתיחת Shadow DOM והודעה עליו
