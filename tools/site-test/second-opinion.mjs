@@ -20,9 +20,14 @@ const LEAK = 0.5;        // מעל זה: המודל הגדול בטוח שיש �
 const CLEAR = 0.2;       // מתחת לזה: המודל הגדול לא רואה אדם
 
 const report = JSON.parse(readFileSync(path.join(out, 'report.json'), 'utf8'));
-const { pipeline, RawImage, env } = await import('@huggingface/transformers');
-env.allowLocalModels = false;
-const detector = await pipeline('object-detection', 'Xenova/detr-resnet-50');
+// בלי חוות דעת שנייה (--max=0) לא טוענים את המודל בכלל
+let RawImage = null, detector = null;
+if (MAX > 0) {
+  const tf = await import('@huggingface/transformers');
+  RawImage = tf.RawImage;
+  tf.env.allowLocalModels = false;
+  detector = await tf.pipeline('object-detection', 'Xenova/detr-resnet-50');
+}
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 const cache = new Map();
@@ -60,13 +65,23 @@ const pct = (v) => (typeof v === 'number' ? Math.round(v * 100) + '%' : '–');
 const lines = [];
 lines.push(`# דוח בדיקת אתרים`, '');
 lines.push(`- התחלה: ${report.startedAt}`);
-lines.push(`- דרגת חסימה: ${report.level || 'strict'}`);
+lines.push(`- דרגת חסימה: ${report.level || 'strict'} · מודל ציורים: ${report.artMode || 'probe'}`);
+{
+  // D66: עומס
+  const e = report.engineEnd || {};
+  const settled = report.sites.filter((s) => typeof s.settleSec === 'number');
+  const avg = settled.length ? Math.round(settled.reduce((a, s) => a + s.settleSec, 0) / settled.length) : '–';
+  lines.push(`- **עומס:** זיכרון תהליכי התוסף ${report.rssStartMB ?? '–'}MB בהתחלה, עד ${report.rssMaxMB ?? '–'}MB · ערימת JS של המסמך הנסתר בסוף ${e.heapMB ?? '–'}MB · טעינה ראשונה של מודל הציורים ${e.art && e.art.loadMs != null ? e.art.loadMs + ' מ"ש' : 'לא נטען'} (${e.art ? e.art.runs : 0} בדיקות) · זמן ממוצע עד שאין ממתינות ${avg} שניות, ${settled.filter((s) => !s.settled).length} אתרים לא הספיקו`);
+}
 lines.push(`- מנוע: ${report.engine && report.engine.modelReady ? 'פעיל' : 'לא פעיל'} (${report.engine && report.engine.delegate || '?'})${report.engine && report.engine.error ? ' – ' + report.engine.error : ''}`);
 lines.push(`- חוות דעת שנייה: DETR ResNet-50. "חשד לפספוס" = הוצגה והמודל הגדול רואה אדם ≥${pct(LEAK)}. "חשד לחסימה שגויה" = נחסמה בגלל אדם/פנים והמודל הגדול רואה אדם <${pct(CLEAR)}.`, '');
 
 const totals = { checked: 0, approved: 0, blocked: 0, leaks: 0, falseBlocks: 0, secondErrors: 0 };
 // D64: ניסוי בדיקת ציורים בכל האתרים. לכל סף: כמה תמונות שאושרו היו נחסמות, וכמה מהן המודל הגדול רואה בהן אדם.
 const ART_THR = [0.3, 0.4, 0.5];
+// אפשרות 1: רק תמונות בינוניות ומעלה (צלע קצרה ≥120, יחס צלעות 0.5–2), בלי לוגואים וסמלים
+const midSize = (e) => Math.min(e.w, e.h) >= 120 && e.w / e.h >= 0.5 && e.w / e.h <= 2;
+const artMid = { probed: 0, blocked: 0 };
 const art = { probed: 0, ms: [], byThr: Object.fromEntries(ART_THR.map((t) => [t, { blocked: 0, person: 0, clear: 0 }])) };
 
 for (const site of report.sites) {
@@ -79,7 +94,7 @@ for (const site of report.sites) {
     lines.push(`- בדף בסוף: הוצגו ${c.approved}, נחסמו ${c.blocked}, ממתינות ${c.pending}, בלי מקור ${c.hiddenNoSrc}, אחר ${c.other}`);
   }
   if (site.shots) lines.push(`- צילומי מסך: ${site.shots.map((s) => `[${path.basename(s)}](${s})`).join(' · ')}`);
-  lines.push(`- זמן: ${site.seconds} שניות`);
+  lines.push(`- זמן: ${site.seconds} שניות${typeof site.settleSec === 'number' ? ` · עד שאין ממתינות: ${site.settleSec} שניות${site.settled ? '' : ' (לא הספיק)'}` : ''}${site.rssMB != null ? ` · זיכרון התוסף: ${site.rssMB}MB` : ''}`);
 
   const seen = new Set();
   const entries = (site.log || []).filter((e) => {
@@ -112,6 +127,7 @@ for (const site of report.sites) {
   const probed = entries.filter((e) => e.ok && typeof e.art === 'number' && e.art >= 0);
   if (probed.length) {
     art.probed += probed.length;
+    for (const e of probed) if (midSize(e)) { artMid.probed++; if (e.art >= 0.4) artMid.blocked++; }
     for (const e of probed) if (e.artMs > 0) art.ms.push(e.artMs);
     const row = ART_THR.map((t) => {
       const hit = probed.filter((e) => e.art >= t);
@@ -155,7 +171,8 @@ if (art.probed) {
     return `≥${pct(t)}: ${b.blocked} (${pct(b.blocked / art.probed)}; מודל גדול רואה אדם ב-${b.person}, לא רואה ב-${b.clear})`;
   });
   lines.splice(6, 0, `- **ניסוי ציורים (D64):** ${art.probed} תמונות שאושרו נבדקו גם בבדיקת הציורים. היו נחסמות: ${rows.join(' · ')}. זמן: חציון ${ms[Math.floor(ms.length / 2)] ?? '–'} מ"ש, 90% ${ms[Math.floor(ms.length * 0.9)] ?? '–'} מ"ש`, '');
-  totals.art = { probed: art.probed, byThr: art.byThr, msMedian: ms[Math.floor(ms.length / 2)] ?? null };
+  lines.splice(7, 0, `- **אפשרות 1 (רק תמונות בינוניות ומעלה, סף 40%):** ${artMid.blocked} מתוך ${artMid.probed} היו נחסמות`, '');
+  totals.art = { probed: art.probed, byThr: art.byThr, msMedian: ms[Math.floor(ms.length / 2)] ?? null, mid: artMid };
 }
 report.totals = totals;
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
