@@ -38,3 +38,19 @@ with wave.open(str(out / 'tone.wav'), 'wb') as audio:
     audio.setparams((1, 1, 8000, 0, 'NONE', 'not compressed'))
     audio.writeframes(bytes([110] * 20 + [146] * 20) * 6000)
 print('fixtures ok')
+
+# D68: "ציורים" רועשים (הרבה צבעים, בינוניים) וגרפיקה שטוחה, למודל הציורים המזויף
+import random
+random.seed(7)
+def noise(name, base, spread, size=(240, 240)):
+    im = Image.new('RGB', size)
+    px = im.load()
+    for y in range(size[1]):
+        for x in range(size[0]):
+            px[x, y] = tuple(max(0, min(255, c + random.randint(-spread, spread))) for c in base)
+    im.save(out / name)
+for i in range(1, 4):
+    noise(f'paint-{i}.png', (215, 200, 45), 40)
+noise('calm.png', (150, 150, 150), 40)
+Image.new('RGB', (240, 240), (230, 210, 30)).save(out / 'flat-yellow.png')
+print('art fixtures ok')

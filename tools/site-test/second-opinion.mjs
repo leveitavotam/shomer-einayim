@@ -66,6 +66,7 @@ const lines = [];
 lines.push(`# דוח בדיקת אתרים`, '');
 lines.push(`- התחלה: ${report.startedAt}`);
 lines.push(`- דרגת חסימה: ${report.level || 'strict'} · מודל ציורים: ${report.artMode || 'probe'}`);
+if (report.artSites) lines.push(`- **אתרים שסומנו כאתרי ציורים (D68):** ${report.artSites.length ? report.artSites.join(', ') : 'אין'}`);
 {
   // D66: עומס
   const e = report.engineEnd || {};
