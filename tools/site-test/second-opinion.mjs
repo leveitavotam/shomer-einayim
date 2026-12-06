@@ -60,6 +60,7 @@ const pct = (v) => (typeof v === 'number' ? Math.round(v * 100) + '%' : '–');
 const lines = [];
 lines.push(`# דוח בדיקת אתרים`, '');
 lines.push(`- התחלה: ${report.startedAt}`);
+lines.push(`- דרגת חסימה: ${report.level || 'strict'}`);
 lines.push(`- מנוע: ${report.engine && report.engine.modelReady ? 'פעיל' : 'לא פעיל'} (${report.engine && report.engine.delegate || '?'})${report.engine && report.engine.error ? ' – ' + report.engine.error : ''}`);
 lines.push(`- חוות דעת שנייה: DETR ResNet-50. "חשד לפספוס" = הוצגה והמודל הגדול רואה אדם ≥${pct(LEAK)}. "חשד לחסימה שגויה" = נחסמה בגלל אדם/פנים והמודל הגדול רואה אדם <${pct(CLEAR)}.`, '');
 

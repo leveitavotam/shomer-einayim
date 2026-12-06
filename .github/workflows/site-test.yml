@@ -14,6 +14,15 @@ on:
         description: 'כתובות מופרדות ברווח (ריק = sites.txt במאגר הפרטי)'
         required: false
         default: ''
+      level:
+        description: 'דרגת חסימה בזמן הבדיקה'
+        type: choice
+        options: [strict, normal, lenient]
+        default: strict
+      wait:
+        description: 'שניות המתנה מקסימליות לסיום הבדיקות בכל אתר'
+        required: false
+        default: '30'
 
 permissions:
   contents: read
@@ -69,7 +78,9 @@ jobs:
         working-directory: src
         env:
           SITES: ${{ inputs.sites }}
-        run: node tools/site-test/run.mjs --out=../out --sites-file=../reports/sites.txt --regress-file=../reports/regress.txt --sites="$SITES"
+          LEVEL: ${{ inputs.level }}
+          WAIT: ${{ inputs.wait }}
+        run: node tools/site-test/run.mjs --out=../out --sites-file=../reports/sites.txt --regress-file=../reports/regress.txt --sites="$SITES" --level="$LEVEL" --wait="$WAIT"
 
       - name: Second opinion (DETR)
         working-directory: src

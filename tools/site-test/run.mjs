@@ -114,7 +114,12 @@ async function pageCounts(page) {
   });
 }
 
-const report = { startedAt: new Date().toISOString(), engine, sites: [] };
+// דרגת החסימה (D42) לכל הריצה. ברירת מחדל: מחמירה, כמו בתוסף.
+const level = ['strict', 'normal', 'lenient'].includes(arg('level')) ? arg('level') : 'strict';
+await sw.evaluate((l) => chrome.storage.local.set({ imageLevel: l }), level);
+const maxWait = Math.min(Math.max(Number(arg('wait', '30')) || 30, 10), 300);
+console.log('level:', level, 'wait:', maxWait);
+const report = { startedAt: new Date().toISOString(), engine, level, sites: [] };
 // מצב אבחון (D37): כל הזיהויים בכל האריחים נרשמים ביומן (ציון, גודל, אריח) – לניתוח חסימות שגויות
 report.diag = await offscreen({ type: 'diag', detail: true, artProbe: true }).catch((e) => ({ error: String(e).slice(0, 100) }));
 console.log('diag:', JSON.stringify(report.diag));
@@ -135,9 +140,9 @@ for (let i = 0; i < sites.length; i++) {
     // גלילה למטה בשלבים כדי להפעיל טעינה עצלה, ואז חזרה למעלה
     for (let s = 0; s < 10; s++) { await page.mouse.wheel(0, 800); await sleep(700); }
     await page.evaluate(() => window.scrollTo(0, 0));
-    // מחכים שהבדיקות יסתיימו (אין "ממתינה" בחלק העליון, או עד 30 שניות)
+    // מחכים שהבדיקות יסתיימו (אין "ממתינה" בחלק העליון, או עד maxWait שניות)
     let last = null;
-    for (let w = 0; w < 30; w++) {
+    for (let w = 0; w < maxWait; w++) {
       last = await pageCounts(page);
       if (last.counts.pending === 0) break;
       await sleep(1000);
