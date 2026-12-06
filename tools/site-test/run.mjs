@@ -8,6 +8,7 @@
 // שימוש: node tools/site-test/run.mjs --out=DIR [--sites-file=FILE] [--sites="url1 url2"] [--ext=extension]
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -119,9 +120,21 @@ const level = ['strict', 'normal', 'lenient'].includes(arg('level')) ? arg('leve
 await sw.evaluate((l) => chrome.storage.local.set({ imageLevel: l }), level);
 const maxWait = Math.min(Math.max(Number(arg('wait', '30')) || 30, 10), 300);
 console.log('level:', level, 'wait:', maxWait);
-const report = { startedAt: new Date().toISOString(), engine, level, sites: [] };
+// D66: זיכרון התוסף = סכום ה-RSS של תהליכי ההרחבה של כרום (מסמך נסתר ו-service worker). לינוקס בלבד.
+function extensionRssMB() {
+  try {
+    const out = execFileSync('ps', ['-eo', 'rss=,args='], { encoding: 'utf8', maxBuffer: 1 << 24 });
+    let kb = 0;
+    for (const line of out.split('\n')) if (line.includes('--type=renderer') && line.includes('--extension-process')) kb += Number(line.trim().split(/\s+/)[0]) || 0;
+    return Math.round(kb / 1024);
+  } catch { return null; }
+}
+// מודל הציורים בכל תמונה שאושרה (probe) או כבוי (off), להשוואת עומס
+const artMode = arg('art', 'probe') === 'off' ? 'off' : 'probe';
+const report = { startedAt: new Date().toISOString(), engine, level, artMode, sites: [] };
+report.rssStartMB = extensionRssMB();
 // מצב אבחון (D37): כל הזיהויים בכל האריחים נרשמים ביומן (ציון, גודל, אריח) – לניתוח חסימות שגויות
-report.diag = await offscreen({ type: 'diag', detail: true, artProbe: true }).catch((e) => ({ error: String(e).slice(0, 100) }));
+report.diag = await offscreen({ type: 'diag', detail: true, artProbe: artMode === 'probe' }).catch((e) => ({ error: String(e).slice(0, 100) }));
 console.log('diag:', JSON.stringify(report.diag));
 
 for (let i = 0; i < sites.length; i++) {
@@ -140,6 +153,7 @@ for (let i = 0; i < sites.length; i++) {
     // גלילה למטה בשלבים כדי להפעיל טעינה עצלה, ואז חזרה למעלה
     for (let s = 0; s < 10; s++) { await page.mouse.wheel(0, 800); await sleep(700); }
     await page.evaluate(() => window.scrollTo(0, 0));
+    const settleStart = Date.now();
     // מחכים שהבדיקות יסתיימו (אין "ממתינה" בחלק העליון, או עד maxWait שניות)
     let last = null;
     for (let w = 0; w < maxWait; w++) {
@@ -147,6 +161,9 @@ for (let i = 0; i < sites.length; i++) {
       if (last.counts.pending === 0) break;
       await sleep(1000);
     }
+    // D66: כמה זמן אחרי הגלילה עד שלא נשארו תמונות ממתינות (או עד סוף ההמתנה)
+    entry.settleSec = Math.round((Date.now() - settleStart) / 1000);
+    entry.settled = !!last && last.counts.pending === 0;
     entry.dom = await pageCounts(page);
     const shot = `shots/${String(i + 1).padStart(2, '0')}-${host}.jpg`;
     await page.screenshot({ path: path.join(out, shot), type: 'jpeg', quality: 70 });
@@ -160,6 +177,7 @@ for (let i = 0; i < sites.length; i++) {
     console.log('  error:', entry.error);
   }
   entry.seconds = Math.round((Date.now() - t0) / 1000);
+  entry.rssMB = extensionRssMB();
   entry.log = await offscreen({ type: 'log' }).catch(() => []);
   console.log(`  dom: ${JSON.stringify(entry.dom && entry.dom.counts)}  verdicts: ${entry.log.length}`);
   report.sites.push(entry);
@@ -167,6 +185,7 @@ for (let i = 0; i < sites.length; i++) {
 }
 
 report.engineEnd = await status().catch(() => null);
+report.rssMaxMB = Math.max(...report.sites.map((s) => s.rssMB || 0), report.rssStartMB || 0);
 report.finishedAt = new Date().toISOString();
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
 await ctx.close();

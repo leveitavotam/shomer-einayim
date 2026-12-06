@@ -229,6 +229,7 @@ function drawTile(source, t) {
 let diagDetail = false;
 // D64: מדידה בלבד (בודק האתרים). ציון ציור לכל תמונה שאושרה, בלי לשנות את ההחלטה.
 let artProbe = false;
+let artImported = false;
 
 // thr: ספי הדרגה. עוצרים מוקדם רק כשיש זיהוי שחוסם; לתמונה שתאושר כל האריחים נבדקים בכל מקרה,
 // ולכן maxPerson/maxFace הם הציונים הגבוהים ביותר בתמונה כולה (D41).
@@ -365,6 +366,7 @@ async function check(url, mode, displayPx, level, reload, artwork) {
   if (artwork && verdict.ok && verdict.reason !== 'tiny') {
     try {
       const artworkScore = await enqueue(async () => {
+        artImported = true;
         const { scoreArtwork } = await import('./lib/artwork.mjs');
         return scoreArtwork(decoded.source, decoded.w, decoded.h);
       });
@@ -379,6 +381,7 @@ async function check(url, mode, displayPx, level, reload, artwork) {
     const t1 = performance.now();
     try {
       const probe = await enqueue(async () => {
+        artImported = true;
         const { scoreArtwork } = await import('./lib/artwork.mjs');
         return scoreArtwork(decoded.source, decoded.w, decoded.h);
       });
@@ -486,8 +489,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'status') {
-    Promise.all([ready, diskModelVersion]).then(([, version]) =>
-      sendResponse({ ...state, cacheEntries: cache.size, persistentCacheReady: !!version }));
+    Promise.all([ready, diskModelVersion]).then(async ([, version]) => {
+      // המודל לא נטען רק בשביל הדיווח: מייבאים את המודול רק אם כבר נטען קודם
+      let art = null;
+      if (artImported) art = { ...(await import('./lib/artwork.mjs')).artStats };
+      const heap = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null;
+      sendResponse({ ...state, cacheEntries: cache.size, persistentCacheReady: !!version, art, heapMB: heap });
+    });
     return true;
   }
   return false;

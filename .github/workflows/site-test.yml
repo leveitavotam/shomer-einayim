@@ -19,6 +19,15 @@ on:
         type: choice
         options: [strict, normal, lenient]
         default: strict
+      art:
+        description: 'מודל הציורים בכל תמונה שאושרה (probe, בלי לשנות החלטה) או כבוי (off), להשוואת עומס'
+        type: choice
+        options: [probe, off]
+        default: probe
+      second:
+        description: 'חוות דעת שנייה (DETR). אפשר לכבות בריצת השוואה'
+        type: boolean
+        default: true
       wait:
         description: 'שניות המתנה מקסימליות לסיום הבדיקות בכל אתר'
         required: false
@@ -80,13 +89,16 @@ jobs:
           SITES: ${{ inputs.sites }}
           LEVEL: ${{ inputs.level }}
           WAIT: ${{ inputs.wait }}
-        run: node tools/site-test/run.mjs --out=../out --sites-file=../reports/sites.txt --regress-file=../reports/regress.txt --sites="$SITES" --level="$LEVEL" --wait="$WAIT"
+          ART: ${{ inputs.art }}
+        run: node tools/site-test/run.mjs --out=../out --sites-file=../reports/sites.txt --regress-file=../reports/regress.txt --sites="$SITES" --level="$LEVEL" --wait="$WAIT" --art="$ART"
 
       - name: Second opinion (DETR)
         working-directory: src
+        env:
+          SECOND: ${{ inputs.second }}
         run: |
-          npm install --no-save --no-audit --no-fund @huggingface/transformers
-          node tools/site-test/second-opinion.mjs --out=../out --quiet --max=2000
+          if [ "$SECOND" = "false" ]; then MAX=0; else MAX=2000; npm install --no-save --no-audit --no-fund @huggingface/transformers; fi
+          node tools/site-test/second-opinion.mjs --out=../out --quiet --max=$MAX
 
       - name: Push results to private repo (orphan branch, force)
         if: always()
