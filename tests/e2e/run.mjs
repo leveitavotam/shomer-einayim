@@ -46,6 +46,7 @@ writeFileSync(path.join(ext, 'vendor', 'ASSETS.json'), JSON.stringify({
 }));
 writeFileSync(path.join(ext, 'models', 'object_detector.tflite'), 'fake');
 writeFileSync(path.join(ext, 'models', 'face_detector.tflite'), 'fake');
+cpSync(path.join(here, 'fake-artwork.mjs'), path.join(ext, 'lib', 'artwork.mjs'));
 
 const fixtures = path.join(tmp, 'fixtures');
 execFileSync('python3', [path.join(here, 'make-fixtures.py'), fixtures], { stdio: 'inherit' });
@@ -101,6 +102,7 @@ const server = http.createServer(async (req, res) => {
   }
   const file = p === '/' ? path.join(here, 'page.html')
     : p === '/news.html' ? path.join(here, 'news.html')
+    : p === '/art.html' ? path.join(here, 'art.html')
     : path.join(fixtures, path.basename(p));
   if (!existsSync(file)) { res.writeHead(404); res.end('nope'); return; }
   const headers = { 'content-type': types[path.extname(file)] || 'application/octet-stream' };
@@ -977,6 +979,53 @@ try {
   await leasePage.evaluate(() => window.dispatchEvent(new Event('online')));
   await leasePage.locator('#person[data-shomer-ph]').waitFor({ timeout: 6000 });
   await leasePage.close();
+  // D68: בדרגה מקלה, אתר שבו 2 מתוך התמונות הבינוניות הראשונות מקבלות ציון ציור גבוה מסומן כ"אתר ציורים"
+  {
+    const artCtl = await ctx.newPage();
+    await artCtl.goto(`chrome-extension://${new URL(sw.url()).host}/popup/popup.html`);
+    const send = (m) => artCtl.evaluate((mm) => chrome.runtime.sendMessage(mm), m);
+    await send({ type: 'shomer:setLevel', level: 'lenient', confirmed: true });
+    await sw.evaluate(() => chrome.storage.local.remove('artSites'));
+    const art = await ctx.newPage();
+    await art.goto(base + 'art.html');
+    const artState = () => art.evaluate(() => {
+      globalThis.__artKind = (el) => {
+        const s = el.getAttribute('src') || '';
+        if (!s.startsWith('data:image/')) return 'original';
+        if (!s.startsWith('data:image/svg')) return 'shown';
+        const body = s.slice(s.indexOf(',') + 1);
+        const text = s.includes(';base64,') ? atob(body) : decodeURIComponent(body);
+        return text.includes('#eef4fb') ? 'pending' : 'blocked';
+      };
+    });
+    await artState();
+    await art.waitForFunction(() => ['paint1', 'calm', 'paint2'].every((id) =>
+      ['shown', 'blocked'].includes(globalThis.__artKind(document.getElementById(id)))), {}, { timeout: 20000 });
+    const kinds = await art.evaluate(() => Object.fromEntries(['paint1', 'calm', 'paint2'].map((id) =>
+      [id, globalThis.__artKind(document.getElementById(id))])));
+    const flags = await sw.evaluate(async () => (await chrome.storage.local.get({ artSites: {} })).artSites);
+    if (kinds.paint1 !== 'blocked' || kinds.paint2 !== 'blocked' || kinds.calm !== 'shown' || !flags['127.0.0.1']) {
+      failures++; console.log('✗ D68 sampling', JSON.stringify({ kinds, flags, reasons: (await send({ type: 'shomer:status' })).reasons }));
+    } else console.log('✓ D68: sampled paintings blocked, plain image shown, site marked as an art site');
+    // אחרי הסימון: גם גרפיקה שטוחה נבדקת במודל הציורים
+    await art.evaluate(() => {
+      const img = document.createElement('img');
+      img.id = 'flat';
+      img.width = 240; img.height = 240;
+      img.src = '/flat-yellow.png';
+      document.body.append(img);
+    });
+    await art.waitForFunction(() => ['shown', 'blocked'].includes(globalThis.__artKind(document.getElementById('flat'))), {}, { timeout: 15000 });
+    const flatKind = await art.evaluate(() => globalThis.__artKind(document.getElementById('flat')));
+    if (flatKind !== 'blocked') { failures++; console.log('✗ D68: flagged site did not check every image', flatKind); }
+    else console.log('✓ D68: on a flagged site every image goes through the artwork check');
+    // החזרת המצב לבדיקות הבאות
+    await sw.evaluate(() => chrome.storage.local.remove('artSites'));
+    await send({ type: 'shomer:setLevel', level: 'strict' });
+    await art.close();
+    await artCtl.close();
+  }
+
   console.log(`D61: NetFree lease – resumed ${resumeMs} ms after leaving NetFree (${visibility}), immediate hold on network change, page cannot mark itself paused`);
   await diskControl.close();
 } finally {

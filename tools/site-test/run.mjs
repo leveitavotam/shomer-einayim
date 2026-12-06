@@ -185,6 +185,8 @@ for (let i = 0; i < sites.length; i++) {
 }
 
 report.engineEnd = await status().catch(() => null);
+// D68: אילו אתרים סומנו כאתרי ציורים
+report.artSites = await sw.evaluate(async () => Object.keys((await chrome.storage.local.get({ artSites: {} })).artSites)).catch(() => null);
 report.rssMaxMB = Math.max(...report.sites.map((s) => s.rssMB || 0), report.rssStartMB || 0);
 report.finishedAt = new Date().toISOString();
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

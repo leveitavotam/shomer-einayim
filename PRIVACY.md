@@ -29,6 +29,7 @@
 - **הגדרות:** מצב סינון, דרגת חסימה, הגדרות נטפרי ו-Gmail.
 - **מטמון של בדיקות תמונה:** טביעה (hash) של כל תמונה שנבדקה, ולצידה ההכרעה וציוני הזיהוי, כדי לא לבדוק אותה שוב. התמונות עצמן לא נשמרות.
 - **מטמון של בדיקות אתרים:** שמות אתרים וההכרעה לגביהם (מותר או חסום).
+- **אתרי ציורים:** שמות אתרים שהתוסף זיהה כאתרים עם הרבה ציורים, כדי לבדוק בהם כל תמונה גם במודל הציורים. נשמר ל-90 יום.
 - **דיווחים שלך:** תמונות שדיווחת שהיו צריכות להיחסם (כתובת התמונה וטביעה שלה), ודיווחים שלך על טקסט שהוסתר בטעות (כתובת הדף וקטע מהטקסט).
 
 התוסף לא שומר יומן של הדפים שבהם גלשת או של מה שהוסתר בהם.
@@ -75,6 +76,7 @@ All of the following is kept in the extension's local browser storage, never lea
 - **Settings:** filtering mode, blocking level, NetFree and Gmail settings.
 - **Image check cache:** a hash of each checked image with its decision and detection scores, to avoid re-checking it. The images themselves are not stored.
 - **Website check cache:** hostnames and their decision (allowed or blocked).
+- **Art sites:** hostnames the extension detected as having many paintings, so that every image there is also checked by the artwork model. Kept for 90 days.
 - **Your reports:** images you reported as should-have-been-blocked (image address and hash), and your reports of text hidden by mistake (page address and a text excerpt).
 
 The extension keeps no log of the pages you visit or of what was hidden on them.

@@ -8,6 +8,8 @@ import { sniffFormat, isAnimated } from './lib/formats.js';
 import { POLICY, LEVELS, DETECTOR_FLOOR, tilesFor, decide, displayBucket, levelThresholds, normalizeLevel } from './lib/policy.js';
 
 import { readImageDecision, writeImageDecision } from './lib/image-decisions.js';
+import { isMidSize, isFlat } from './lib/artsites.js';
+import { ART_SITE } from './lib/policy.js';
 
 const diskModelVersion = fetch(chrome.runtime.getURL('vendor/ASSETS.json'))
   .then((response) => response.ok ? response.json() : null)
@@ -383,7 +385,7 @@ async function check(url, mode, displayPx, level, reload, artwork) {
       verdict = blocked('detect-error');
     }
   }
-  if (artwork && verdict.ok && verdict.reason !== 'tiny') {
+  if (artwork === 'full' && verdict.ok && verdict.reason !== 'tiny') {
     try {
       const artworkScore = await enqueue(async () => {
         artImported = true;
@@ -396,6 +398,29 @@ async function check(url, mode, displayPx, level, reload, artwork) {
       if (artProbe) verdict = { ...verdict, ...colorStats(decoded.source) };
     } catch (_) {
       verdict = blocked('artwork-check-error');
+    }
+  }
+  // D68: דגימה לזיהוי "אתר ציורים". רק תמונה בינונית ומעלה שאינה גרפיקה שטוחה נבדקת;
+  // ציון מעל סף החסימה חוסם גם אותה, כמו ב-Gordon. שגיאה בבדיקה = חסימה (חסום אלא אם אושר).
+  if (artwork === 'sample' && verdict.ok && verdict.reason !== 'tiny') {
+    const stats = colorStats(decoded.source);
+    if (!isMidSize(decoded.w, decoded.h) || isFlat(stats)) {
+      verdict = { ...verdict, artSample: { eligible: false } };
+    } else {
+      try {
+        const score = await enqueue(async () => {
+          artImported = true;
+          const { scoreArtwork } = await import('./lib/artwork.mjs');
+          return scoreArtwork(decoded.source, decoded.w, decoded.h);
+        });
+        const artSample = { eligible: true, score };
+        verdict = score >= ART_SITE.BLOCK_SCORE
+          ? { ...blocked('artwork'), score, artworkScore: score, artSample }
+          : { ...verdict, artworkScore: score, artSample };
+        if (artProbe) verdict = { ...verdict, ...stats };
+      } catch (_) {
+        verdict = { ...blocked('artwork-check-error'), artSample: { eligible: false } };
+      }
     }
   }
   if (artProbe && !artwork && verdict.ok && verdict.reason !== 'tiny') {
@@ -495,7 +520,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'verify') {
     const t0 = performance.now();
-    handleVerify(msg.url, msg.mode, msg.displayPx, msg.level, msg.partition, msg.artwork === true).then(
+    const art = msg.artwork === 'sample' ? 'sample' : (msg.artwork === true || msg.artwork === 'full') ? 'full' : false;
+    handleVerify(msg.url, msg.mode, msg.displayPx, msg.level, msg.partition, art).then(
       (res) => (logVerdict(msg, res, performance.now() - t0), sendResponse({
         ok: res.ok,
         reason: res.reason,
@@ -503,6 +529,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         w: res.w,
         h: res.h,
         score: res.score,
+        artSample: res.artSample,
         // D41: פרטי האישור (רק לתמונה שאושרה)
         ...(res.ok ? { hash: res.hash, level: res.level, thr: res.thr, pmax: res.pmax, fmax: res.fmax, relaxed: res.relaxed, tilesN: res.tilesN } : {})
       })),

@@ -7,7 +7,8 @@ import { filterScripts } from './lib/filter-scripts.js';
 //  3. בהתקנה – להחיל את הסינון גם על לשוניות שכבר פתוחות.
 
 import { SITE_DEFAULTS, normalizeHost, baseDomain, localDecision, dohBlocked } from './lib/sites.js';
-import { DEFAULT_LEVEL, normalizeLevel, isMoreLenient, levelThresholds, NETFREE_LEASE, leaseFresh } from './lib/policy.js';
+import { DEFAULT_LEVEL, normalizeLevel, isMoreLenient, levelThresholds, NETFREE_LEASE, leaseFresh, ART_SITE } from './lib/policy.js';
+import { ArtSampler, artModeFor, siteKey } from './lib/artsites.js';
 import './content/textfilter-lib.js';   // מגדיר את globalThis.__shomerText (לחסימת חיפושים, D34)
 const T = globalThis.__shomerText;
 
@@ -110,6 +111,37 @@ async function verifyImage(url, displayPx, page, partition, artwork, signal) {
   return res && typeof res === 'object' ? res : { ok: false, reason: 'no-response' };
 }
 
+// D68: אתרים שסומנו אוטומטית כ"אתרי ציורים" (נשמר ל-FLAG_DAYS), ודגימה לכל אתר (בזיכרון בלבד)
+const artSampler = new ArtSampler();
+let artFlags = null;
+async function getArtFlags() {
+  if (artFlags) return artFlags;
+  const { artSites } = await chrome.storage.local.get({ artSites: {} });
+  const now = Date.now();
+  artFlags = {};
+  for (const [k, t] of Object.entries(artSites || {})) if (now - t < ART_SITE.FLAG_DAYS * 864e5) artFlags[k] = t;
+  return artFlags;
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.artSites) artFlags = null;
+});
+async function flagArtSite(key) {
+  const flags = await getArtFlags();
+  flags[key] = Date.now();
+  await chrome.storage.local.set({ artSites: flags });
+}
+
+async function artModeForPage(page) {
+  let u;
+  try { u = new URL(page); } catch (_) { return { mode: false }; }
+  if (!/^https?:$/.test(u.protocol)) return { mode: false };
+  const key = siteKey(u.hostname);
+  const flags = await getArtFlags();
+  let mode = artModeFor({ https: u.protocol === 'https:', hostname: u.hostname, level: await getLevel(), flagged: !!flags[key], canSample: true });
+  if (mode === 'sample' && !artSampler.take(key)) mode = false;
+  return { mode, key };
+}
+
 async function handleVerify(url, displayPx, page, partition, artwork) {
   if (await currentPause()) return pausedVerification;
   const { signal } = activeChecks;
@@ -157,15 +189,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const page = _sender.url || _sender.tab?.url;
     const partition = isGmailDocument(_sender.origin || page) &&
       typeof msg.partition === 'string' && /^[a-f0-9-]{36}$/.test(msg.partition) ? msg.partition : '';
-    let artwork = false;
-    if (msg.artwork === true) {
+    // D65/D68: מודל הציורים נקבע כאן לפי כתובת הדף והדרגה, לא לפי מה שהדף מבקש
+    artModeForPage(page).then(async ({ mode, key }) => {
+      let res;
       try {
-        const senderPage = new URL(page);
-        artwork = senderPage.protocol === 'https:' &&
-          ['gordonart.co.il', 'www.gordonart.co.il'].includes(senderPage.hostname);
-      } catch (_) {}
-    }
-    handleVerify(msg.url, msg.displayPx, page, partition, artwork).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+        res = await handleVerify(msg.url, msg.displayPx, page, partition, mode);
+      } finally {
+        if (mode === 'sample' && artSampler.record(key, msg.url, res?.artSample)) await flagArtSite(key).catch(() => {});
+      }
+      const { artSample: _omit, ...out } = res || {};
+      return out;
+    }).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
     return true;
   }
 

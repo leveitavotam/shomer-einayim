@@ -136,3 +136,16 @@ export const NETFREE_LEASE = Object.freeze({ LEASE_MS: 12000, RENEW_MS: 4000, HO
 export function leaseFresh(confirmedAt, now, leaseMs = NETFREE_LEASE.LEASE_MS) {
   return confirmedAt > 0 && now >= confirmedAt && now - confirmedAt < leaseMs;
 }
+
+// D68: מודל הציורים לפי אתר. רשימה קבועה וזיהוי אוטומטי, רק בדרגות רגילה ומקלה (Gordon בכל הדרגות, D65).
+export const ART_SITE = Object.freeze({
+  SAMPLE: 10,          // כמה תמונות ראשונות שמתאימות לדגימה נבדקות בכל אתר
+  HITS: 2,             // כמה מהן צריכות ציון גבוה כדי לסמן "אתר ציורים"
+  HIT_SCORE: 0.6,
+  BLOCK_SCORE: 0.40,   // אותו סף כמו ב-Gordon
+  MIN_SIDE: 120,       // "בינונית ומעלה": הצלע הקצרה של הקובץ
+  MAX_ASPECT: 2,
+  FLAT_ALPHA_PCT: 50,  // "גרפיקה שטוחה" (D67): לפחות חצי שקוף, או מעט צבעים
+  FLAT_COLORS: 64,
+  FLAG_DAYS: 90
+});
