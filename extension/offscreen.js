@@ -231,6 +231,26 @@ let diagDetail = false;
 let artProbe = false;
 let artImported = false;
 
+// D67 (מדידה בלבד): האם התמונה "גרפיקה שטוחה" – מעט צבעים או רקע שקוף.
+// מוקטנים ל-64×64, וסופרים צבעים אחרי כימות ל-5 ביטים לערוץ.
+function colorStats(source) {
+  try {
+    const c = new OffscreenCanvas(64, 64);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(source, 0, 0, 64, 64);
+    const d = g.getImageData(0, 0, 64, 64).data;
+    const seen = new Set();
+    let clear = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 250) { clear++; continue; }
+      seen.add(((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3));
+    }
+    return { colors: seen.size, alphaPct: Math.round(clear / 40.96) };
+  } catch (_) {
+    return null;
+  }
+}
+
 // thr: ספי הדרגה. עוצרים מוקדם רק כשיש זיהוי שחוסם; לתמונה שתאושר כל האריחים נבדקים בכל מקרה,
 // ולכן maxPerson/maxFace הם הציונים הגבוהים ביותר בתמונה כולה (D41).
 function detectOn(source, w, h, displayPx, thr) {
@@ -371,8 +391,9 @@ async function check(url, mode, displayPx, level, reload, artwork) {
         return scoreArtwork(decoded.source, decoded.w, decoded.h);
       });
       verdict = artworkScore >= 0.40
-        ? { ...blocked('artwork'), score: artworkScore }
+        ? { ...blocked('artwork'), score: artworkScore, artworkScore }
         : { ...verdict, artworkScore };
+      if (artProbe) verdict = { ...verdict, ...colorStats(decoded.source) };
     } catch (_) {
       verdict = blocked('artwork-check-error');
     }
@@ -385,7 +406,7 @@ async function check(url, mode, displayPx, level, reload, artwork) {
         const { scoreArtwork } = await import('./lib/artwork.mjs');
         return scoreArtwork(decoded.source, decoded.w, decoded.h);
       });
-      verdict = { ...verdict, artProbe: probe, artMs: performance.now() - t1 };
+      verdict = { ...verdict, artProbe: probe, artMs: performance.now() - t1, ...colorStats(decoded.source) };
     } catch (_) {
       verdict = { ...verdict, artProbe: -1 };
     }
@@ -446,7 +467,8 @@ function logVerdict(msg, res, ms) {
     ...(res.ok && typeof res.pmax === 'number' ? { pmax: res.pmax, fmax: res.fmax, relaxed: !!res.relaxed } : {}),
     ...(res.det ? { det: res.det, tiles: res.tiles, pmax: res.pmax, fmax: res.fmax } : {}),
     ...(typeof res.artProbe === 'number' ? { art: Math.round(res.artProbe * 1000) / 1000, artMs: Math.round(res.artMs || 0) } : {}),
-    ...(typeof res.artworkScore === 'number' ? { art: Math.round(res.artworkScore * 1000) / 1000 } : {})
+    ...(typeof res.artworkScore === 'number' ? { art: Math.round(res.artworkScore * 1000) / 1000 } : {}),
+    ...(typeof res.colors === 'number' ? { colors: res.colors, alphaPct: res.alphaPct } : {})
   });
   if (verdictLog.length > LOG_MAX) verdictLog.splice(0, verdictLog.length - LOG_MAX);
 }
