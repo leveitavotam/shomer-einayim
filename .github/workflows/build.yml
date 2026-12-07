@@ -1,6 +1,11 @@
 # בונה את התוסף: מוריד את MediaPipe ואת המודלים, מריץ בדיקות, ואורז ל-zip.
 # את ה-zip מורידים מעמוד הריצה (Actions -> הריצה -> Artifacts).
-# תגית v* (למשל v0.1.0) יוצרת גם Release עם הקובץ.
+#
+# שני מסלולי פרסום (D70):
+#   רשמי  – Run workflow עם publish=official, או קומיט על main עם [release] בהודעה.
+#            מספר הגרסה עולה לבד (bump), נוצר Release רגיל, והגרסה עולה לחנות של כרום.
+#   בדיקה – Run workflow עם publish=test, או קומיט על main עם [test-release] בהודעה.
+#            נוצר Pre-release (תגית v<גרסה>-test.<מספר ריצה>) להתקנה ידנית. בלי חנות ובלי שינוי גרסה.
 name: build
 
 on:
@@ -8,18 +13,20 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      release:
-        description: 'ליצור Release לגרסה שב-manifest (תגית v<version>)'
-        type: boolean
-        default: false
-      prerelease:
-        description: 'לסמן כגרסת ניסיון (Pre-release)'
+      publish:
+        description: 'פרסום: none = רק בנייה, test = ריליס בדיקה, official = פרסום רשמי לחנות'
+        type: choice
+        options: [none, test, official]
+        default: none
+      bump:
+        description: 'פרסום רשמי: איזה חלק במספר הגרסה להעלות'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      store_replace_pending:
+        description: 'פרסום רשמי: אם גרסה קודמת עדיין בבדיקה בחנות, לבטל אותה ולשלוח את החדשה'
         type: boolean
         default: true
-      store_replace_pending:
-        description: 'חנות: לבטל גרסה שממתינה לבדיקה ולהחליף אותה בגרסה הזו'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -27,8 +34,36 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # שני פרסומים רשמיים לא רצים במקביל (מספרי גרסה)
+    concurrency:
+      group: ${{ (inputs.publish == 'official' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))) && 'official-release' || github.run_id }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Publish mode
+        id: mode
+        env:
+          IN: ${{ inputs.publish }}
+          EV: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          mode=none
+          if [ "$EV" = workflow_dispatch ]; then mode="${IN:-none}"
+          elif [ "$EV" = push ] && [ "$REF" = refs/heads/main ]; then
+            case "$MSG" in *"[test-release]"*) mode=test ;; *"[release]"*) mode=official ;; esac
+          fi
+          if [ "$mode" != none ] && [ "$REF" != refs/heads/main ]; then
+            echo "::error::פרסום רק מ-main"; exit 1
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "מצב פרסום: $mode"
+
+      - name: Bump version (official)
+        if: steps.mode.outputs.mode == 'official'
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: node scripts/bump-version.mjs "$BUMP"
 
       - uses: actions/setup-node@v4
         with:
@@ -79,29 +114,68 @@ jobs:
 
       - name: Version
         id: ver
-        run: echo "tag=v$(node -p "require('./extension/manifest.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(node -p "require('./extension/manifest.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
 
-      # פרסום לאחר בדיקות: תגית, הפעלה ידנית, או קומיט מפורש לפרסום על main.
-      - name: Release
+      # פרסום רשמי: שומרים את הגרסה החדשה ב-main (רק אחרי שכל הבדיקות עברו)
+      - name: Commit version (official)
+        id: commit
+        if: steps.mode.outputs.mode == 'official'
+        env:
+          V: ${{ steps.ver.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add extension/manifest.json package.json
+          git commit -q -m "גרסה $V (פרסום רשמי)"
+          git fetch -q --depth=50 origin main
+          git rebase -q origin/main
+          git push -q origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes
+        if: steps.mode.outputs.mode != 'none'
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          f="docs/releases/$TAG.md"
+          if [ "$MODE" = official ] && [ -f "$f" ]; then cp "$f" "$RUNNER_TEMP/notes.md"
+          elif [ "$MODE" = official ]; then echo "## שומר עיניים פלוס ${TAG#v}" > "$RUNNER_TEMP/notes.md"
+          else echo "## ריליס בדיקה של שומר עיניים פלוס ${TAG#v} (לא בחנות)" > "$RUNNER_TEMP/notes.md"; fi
+
+      - name: Release (official)
         id: release
-        if: >-
-          startsWith(github.ref, 'refs/tags/v') || inputs.release ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-           contains(github.event.head_commit.message, '[release]'))
+        if: steps.mode.outputs.mode == 'official'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.commit.outputs.sha }}
           files: dist/*.zip
           name: שומר עיניים פלוס ${{ steps.ver.outputs.tag }}
-          body_path: docs/releases/${{ steps.ver.outputs.tag }}.md
-          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
+          body_path: ${{ runner.temp }}/notes.md
+          generate_release_notes: true
+          prerelease: false
+          make_latest: true
 
-      # כל ריליס רגיל (לא Pre-release) עולה גם לחנות התוספים של כרום. בלי סודות CWS_* השלב מדלג.
-      - name: Chrome Web Store
-        if: >-
-          steps.release.outcome == 'success' &&
-          !(github.event_name == 'workflow_dispatch' && inputs.prerelease)
+      - name: Release (test)
+        if: steps.mode.outputs.mode == 'test'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}-test.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: dist/*.zip
+          name: בדיקה – שומר עיניים פלוס ${{ steps.ver.outputs.tag }}-test.${{ github.run_number }}
+          body_path: ${{ runner.temp }}/notes.md
+          generate_release_notes: true
+          prerelease: true
+          make_latest: false
+
+      # פרסום רשמי עולה גם לחנות התוספים של כרום. בלי סודות CWS_* השלב מדלג.
+      - name: Chrome Web Store (official)
+        if: steps.release.outcome == 'success'
         env:
           CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
@@ -109,5 +183,5 @@ jobs:
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
           CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
-          CWS_CANCEL_PENDING: ${{ inputs.store_replace_pending }}
+          CWS_CANCEL_PENDING: ${{ github.event_name == 'push' || inputs.store_replace_pending }}
         run: node scripts/publish-store.mjs dist/shomer-einayim-plus-*.zip

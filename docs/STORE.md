@@ -13,7 +13,11 @@
 
 (חלופה: אפשר להשתמש גם ב-OAuth, עם הסודות `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` ו-`CWS_REFRESH_TOKEN`. ההוראות נמצאות בתיעוד של גוגל, "Use the Chrome Web Store API".)
 
-**פרסום גרסה:** להעלות את הגרסה ב-`extension/manifest.json` וב-`package.json`, להוסיף `docs/releases/vX.Y.Z.md`, ואז אחד מאלה: קומיט על main עם `[release]` בהודעה, או Actions ← build ← Run workflow עם release מסומן ו-prerelease **לא** מסומן. אם גרסה קודמת עדיין בבדיקה בחנות, לסמן גם store_replace_pending.
+**שני מסלולים (D70):** ב-GitHub נכנסים ל-**Actions ← build ← Run workflow**, ובוחרים בשדה **publish**:
+- **official** (פרסום רשמי): מספר הגרסה עולה לבד (ברירת מחדל: הספרה האחרונה, למשל 0.12.9 ← 0.12.10; בשדה bump אפשר לבחור minor או major), נוצר Release רגיל, והגרסה עולה לחנות. אם גרסה קודמת עדיין בבדיקה בחנות, היא מוחלפת בחדשה (אפשר לבטל את הסימון store_replace_pending). הערות הגרסה נלקחות מ-`docs/releases/vX.Y.Z.md` אם יש קובץ כזה, ומתווספת אליהן רשימת השינויים שגיטהאב מפיק לבד.
+- **test** (ריליס בדיקה): נוצר Pre-release עם zip להתקנה ידנית. לא נוגע בחנות ולא במספר הגרסה.
+
+אותו דבר בלי לחיצות: קומיט על main עם `[release]` בהודעה (פרסום רשמי) או `[test-release]` (בדיקה).
 
 בלוג של השלב Chrome Web Store רואים את המצב בחנות לפני ההעלאה ואת התשובה. החנות מפרסמת לבד אחרי שהבדיקה עוברת.
 

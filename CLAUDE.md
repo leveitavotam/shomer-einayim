@@ -38,5 +38,6 @@
 
 ## מוסכמות
 - JavaScript נקי, בלי שלב build/bundler לקוד של התוסף. `background.js`, `offscreen.js`, `lib/*` הם ES modules; `content/*.js` הם סקריפטים רגילים (IIFE).
-- גרסה: `extension/manifest.json` ו-`package.json` מתעדכנים יחד.
+- גרסה: `extension/manifest.json` ו-`package.json` מתעדכנים יחד, **אוטומטית** בפרסום רשמי (D70). לא להעלות גרסה ידנית.
+- פרסום: רשמי (עולה לחנות) = `build.yml` עם `inputs[publish]=official`; ריליס בדיקה (Pre-release, בלי חנות) = `inputs[publish]=test`. פרטים ב-D70.
 - כל הספים ב-`extension/lib/policy.js`.
