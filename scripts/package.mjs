@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(readFileSync(path.join(root, 'extension', 'manifest.json'), 'utf8'));
 const dist = path.join(root, 'dist');
 mkdirSync(dist, { recursive: true });
-const out = path.join(dist, `shomer-einayim-${version}.zip`);
+const out = path.join(dist, `shomer-einayim-plus-${version}.zip`);
 rmSync(out, { force: true });
 execFileSync('zip', ['-r', '-q', out, '.', '-x', '.*'], { cwd: path.join(root, 'extension'), stdio: 'inherit' });
 // רישיונות בתוך החבילה

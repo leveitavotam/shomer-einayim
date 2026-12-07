@@ -89,7 +89,7 @@ log('COCO:', len(pos_ids), 'with people,', len(neg_ids), 'without; using', len(c
 # %%
 import requests
 from concurrent.futures import ThreadPoolExecutor
-UA = 'ShomerEinayimTraining/0.1 (https://github.com/leveitavotam/shomer-einayim)'
+UA = 'ShomerEinayimTraining/0.1 (https://github.com/leveitavotam/shomer-einayim-plus)'
 
 # השאילתות של סט ההשוואה (tools/clip-eval/build-set.mjs) – רק כדי להוציא את הקבצים שלהן
 BENCH_Q = ['human anatomy diagram', 'human body illustration', 'person line drawing', 'people clipart', 'person silhouette',

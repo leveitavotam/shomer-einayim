@@ -23,7 +23,7 @@ import numpy as np
 import requests
 from PIL import Image
 
-UA = 'ShomerEinayimBench/0.1 (https://github.com/leveitavotam/shomer-einayim)'
+UA = 'ShomerEinayimBench/0.1 (https://github.com/leveitavotam/shomer-einayim-plus)'
 
 # ------------------------------------------------------------------ חלוקה לאזורים (זהה ל-extension/lib/policy.js)
 TILE_THRESHOLD = 64

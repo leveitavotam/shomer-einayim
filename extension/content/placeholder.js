@@ -1,4 +1,4 @@
-// שומר עיניים – תמונות חלופיות.
+// שומר עיניים פלוס – תמונות חלופיות.
 //  kind='blocked' – תמונה שנחסמה: רקע אפור, עין מוסתרת, "התמונה נחסמה".
 //  kind='pending' – תמונה שעוד לא חזרה מבדיקה: רקע תכלת בהיר, שעון חול, "ממתינה לבדיקה".
 // תמונת SVG קלה באותו גודל טבעי של המקור (אם ידוע), כך שמבנה הדף נשאר כמו שהוא.
@@ -13,8 +13,8 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const STYLES = {
-    blocked: { bg: '#f4f5f7', border: '#e3e6ea', icon: '#9aa1ab', title: 'התמונה נחסמה', sub: 'על ידי שומר עיניים', titleColor: '#6b7280', note: '#b42318' },
-    pending: { bg: '#eef4fb', border: '#d6e4f5', icon: '#7f9cc0', title: 'ממתינה לבדיקה', sub: 'שומר עיניים', titleColor: '#55708f', note: '#55708f' }
+    blocked: { bg: '#f4f5f7', border: '#e3e6ea', icon: '#9aa1ab', title: 'התמונה נחסמה', sub: 'על ידי שומר עיניים פלוס', titleColor: '#6b7280', note: '#b42318' },
+    pending: { bg: '#eef4fb', border: '#d6e4f5', icon: '#7f9cc0', title: 'ממתינה לבדיקה', sub: 'שומר עיניים פלוס', titleColor: '#55708f', note: '#55708f' }
   };
 
   function eyeSlash(cx, cy, icon, sw, color, bg) {

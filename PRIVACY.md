@@ -1,8 +1,8 @@
-# מדיניות פרטיות: שומר עיניים
+# מדיניות פרטיות: שומר עיניים פלוס
 
 עדכון אחרון: 6 בדצמבר 2026
 
-שומר עיניים הוא תוסף חינמי בקוד פתוח לדפדפן כרום. הוא מסתיר תמונות, וידאו ופרסומות באתרים, ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם. כאן מפורט כל המידע שהתוסף משתמש בו, לאן הוא נשלח ומה נשמר.
+שומר עיניים פלוס הוא תוסף חינמי בקוד פתוח לדפדפן כרום. הוא מסתיר תמונות, וידאו ופרסומות באתרים, ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם. כאן מפורט כל המידע שהתוסף משתמש בו, לאן הוא נשלח ומה נשמר.
 
 ## בקצרה
 - **תמונות ותוכן של דפים לא נשלחים לשום שרת.** הבדיקה נעשית במחשב שלך, במודלים שנמצאים בתוך התוסף.
@@ -38,18 +38,18 @@
 התוסף מבקש גישה לכל האתרים, כי עליו לסנן תמונות בכל אתר. הוא משתמש בגישה הזו רק לסינון, כמתואר כאן.
 
 ## שינויים
-שינויים במדיניות יפורסמו בקובץ הזה ב[מאגר הקוד](https://github.com/leveitavotam/shomer-einayim). כל היסטוריית השינויים גלויה שם.
+שינויים במדיניות יפורסמו בקובץ הזה ב[מאגר הקוד](https://github.com/leveitavotam/shomer-einayim-plus). כל היסטוריית השינויים גלויה שם.
 
 ## יצירת קשר
-שאלות ודיווחים: [פתיחת Issue במאגר](https://github.com/leveitavotam/shomer-einayim/issues).
+שאלות ודיווחים: [פתיחת Issue במאגר](https://github.com/leveitavotam/shomer-einayim-plus/issues).
 
 ---
 
-# Privacy Policy: Shomer Einayim
+# Privacy Policy: Shomer Einayim Plus
 
 Last updated: December 6, 2026
 
-Shomer Einayim is a free, open-source Chrome extension. It hides images, video and ads on websites and shows only images that were checked on your own computer and found to contain no human figures. This policy lists all data the extension uses, where it goes and what is stored.
+Shomer Einayim Plus is a free, open-source Chrome extension. It hides images, video and ads on websites and shows only images that were checked on your own computer and found to contain no human figures. This policy lists all data the extension uses, where it goes and what is stored.
 
 ## Summary
 - **Images and page content are never sent to any server.** Checking is done on your computer, with models bundled inside the extension.
@@ -85,7 +85,7 @@ The extension keeps no log of the pages you visit or of what was hidden on them.
 The extension requests access to all websites because it must filter images on every site. It uses this access only for filtering, as described here.
 
 ## Changes
-Changes to this policy will be published in this file in the [source repository](https://github.com/leveitavotam/shomer-einayim), where the full change history is public.
+Changes to this policy will be published in this file in the [source repository](https://github.com/leveitavotam/shomer-einayim-plus), where the full change history is public.
 
 ## Contact
-Questions and reports: [open an issue in the repository](https://github.com/leveitavotam/shomer-einayim/issues).
+Questions and reports: [open an issue in the repository](https://github.com/leveitavotam/shomer-einayim-plus/issues).

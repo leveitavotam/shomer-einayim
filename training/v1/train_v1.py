@@ -142,7 +142,7 @@ log(f'COCO: {len(big)} with a visible person, {tiny} with tiny people only (skip
 # %%
 import requests
 from concurrent.futures import ThreadPoolExecutor
-UA = 'ShomerEinayimTraining/0.2 (https://github.com/leveitavotam/shomer-einayim)'
+UA = 'ShomerEinayimTraining/0.2 (https://github.com/leveitavotam/shomer-einayim-plus)'
 
 # השאילתות של סט ההשוואה (tools/clip-eval/build-set.mjs) – רק כדי להוציא את הקבצים שלהן
 BENCH_Q = ['human anatomy diagram', 'human body illustration', 'person line drawing', 'people clipart', 'person silhouette',

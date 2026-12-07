@@ -16,6 +16,10 @@ on:
         description: 'לסמן כגרסת ניסיון (Pre-release)'
         type: boolean
         default: true
+      store_replace_pending:
+        description: 'חנות: לבטל גרסה שממתינה לבדיקה ולהחליף אותה בגרסה הזו'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -69,7 +73,7 @@ jobs:
       # מעלים את תיקיית התוסף עצמה – ה-zip שמורידים מכיל ישירות את manifest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: shomer-einayim-extension
+          name: shomer-einayim-plus-extension
           path: extension/
           if-no-files-found: error
 
@@ -79,6 +83,7 @@ jobs:
 
       # פרסום לאחר בדיקות: תגית, הפעלה ידנית, או קומיט מפורש לפרסום על main.
       - name: Release
+        id: release
         if: >-
           startsWith(github.ref, 'refs/tags/v') || inputs.release ||
           (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
@@ -88,6 +93,20 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: dist/*.zip
-          name: שומר עיניים ${{ steps.ver.outputs.tag }}
+          name: שומר עיניים פלוס ${{ steps.ver.outputs.tag }}
           body_path: docs/releases/${{ steps.ver.outputs.tag }}.md
           prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
+
+      # כל ריליס רגיל (לא Pre-release) עולה גם לחנות התוספים של כרום. בלי סודות CWS_* השלב מדלג.
+      - name: Chrome Web Store
+        if: >-
+          steps.release.outcome == 'success' &&
+          !(github.event_name == 'workflow_dispatch' && inputs.prerelease)
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_CANCEL_PENDING: ${{ inputs.store_replace_pending }}
+        run: node scripts/publish-store.mjs dist/shomer-einayim-plus-*.zip

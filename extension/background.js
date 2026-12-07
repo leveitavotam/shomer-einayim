@@ -1,6 +1,6 @@
 import { detectNetFree } from './lib/netfree.js';
 import { filterScripts } from './lib/filter-scripts.js';
-// שומר עיניים – service worker.
+// שומר עיניים פלוס – service worker.
 // תפקידים:
 //  1. לנתב בקשות בדיקה מסקריפטי התוכן אל המסמך הנסתר (offscreen) שבו רצים המודלים.
 //  2. להזריק את כללי ההסתרה גם כ"גיליון משתמש" (USER origin), שגובר אפילו על !important של האתר.
@@ -319,7 +319,7 @@ async function updateToolbar() {
   const { action, icons } = chrome.runtime.getManifest();
   await Promise.allSettled([
     chrome.action.setIcon({ path: paused ? { 16: icons[16], 32: icons[32] } : action.default_icon }),
-    chrome.action.setTitle({ title: paused ? 'שומר עיניים – מושהה בנטפרי' : 'שומר עיניים – הסינון פעיל' })
+    chrome.action.setTitle({ title: paused ? 'שומר עיניים פלוס – מושהה בנטפרי' : 'שומר עיניים פלוס – הסינון פעיל' })
   ]);
 }
 
@@ -637,7 +637,7 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 const MENU_ID = 'shomer-report-miss';
 function createMenu() {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: MENU_ID, title: 'שומר עיניים: התמונה הזו הייתה צריכה להיחסם', contexts: ['image'] }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.create({ id: MENU_ID, title: 'שומר עיניים פלוס: התמונה הזו הייתה צריכה להיחסם', contexts: ['image'] }, () => void chrome.runtime.lastError);
   });
 }
 chrome.runtime.onInstalled.addListener(createMenu);

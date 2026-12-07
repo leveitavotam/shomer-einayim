@@ -12,7 +12,7 @@ import path from 'node:path';
 const arg = (n, d = '') => { const a = process.argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : d; };
 const out = path.resolve(arg('out', 'clip-eval-out'));
 const PER = Number(arg('per', '30'));
-const UA = 'ShomerEinayimEval/0.1 (https://github.com/leveitavotam/shomer-einayim; research test set)';
+const UA = 'ShomerEinayimEval/0.1 (https://github.com/leveitavotam/shomer-einayim-plus; research test set)';
 
 const QUERIES = {
   pos: [

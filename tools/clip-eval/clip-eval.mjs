@@ -11,7 +11,7 @@ const setDir = path.resolve(arg('set', 'clip-eval-set'));
 const reportDir = path.resolve(arg('report', 'out'));
 const out = path.resolve(arg('out', 'out'));
 const MODEL = arg('model', 'Xenova/clip-vit-base-patch32');
-const UA = 'ShomerEinayimEval/0.1 (https://github.com/leveitavotam/shomer-einayim; research test set)';
+const UA = 'ShomerEinayimEval/0.1 (https://github.com/leveitavotam/shomer-einayim-plus; research test set)';
 
 // "אדם" – כולל ציור, צללית, איור, דמות מצוירת
 const POS = ['a photo of a person', 'a drawing of a person', 'an illustration of the human body', 'an anatomy diagram of a human',

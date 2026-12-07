@@ -16,14 +16,14 @@
 
 ## הרצת גרסה חדשה (כשכבר יש מחברת ב-Kaggle)
 1. במחברת הקיימת: **File ← Import Notebook ← Link**, ולהדביק את הקישור לגרסה החדשה, למשל:
-   `https://raw.githubusercontent.com/leveitavotam/shomer-einayim/main/training/v1/train_v1.ipynb`
+   `https://raw.githubusercontent.com/leveitavotam/shomer-einayim-plus/main/training/v1/train_v1.ipynb`
 2. לוודא שבצד ימין עדיין מחוברים COCO, ה-GPU, האינטרנט והסוד `REPORTS_TOKEN`.
 3. **Save Version ← Save & Run All (Commit) ← Save**.
 
 ## הרצה ב-Kaggle (בפעם הראשונה)
 1. **מפתח לגיטהאב (פעם אחת):** ליצור מפתח fine-grained **חדש**, באותו אופן כמו `REPORTS_TOKEN`: שם `shomer-kaggle`, מאגר `shomer-einayim-reports` בלבד, Contents: Read and write.
 2. **ייבוא המחברת:** ב-Kaggle: **Create ← New Notebook**, ואז **File ← Import Notebook**, ובלשונית **Link** להדביק:
-   `https://raw.githubusercontent.com/leveitavotam/shomer-einayim/main/training/v0/train_v0.ipynb`
+   `https://raw.githubusercontent.com/leveitavotam/shomer-einayim-plus/main/training/v0/train_v0.ipynb`
 3. **צירוף COCO:** בחלונית הימנית **Add Input**, לחפש `coco-2017-dataset` (של awsaf49), ואז **Add**.
 4. **הגדרות:** **Settings ← Accelerator ← GPU T4 x2** (או P100). לוודא ש-**Internet** פועל.
 5. **הסוד:** **Add-ons ← Secrets ← Add Secret**: שם `REPORTS_TOKEN`, ערך = המפתח מסעיף 1. לסמן אותו למחברת הזו.

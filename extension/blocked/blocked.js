@@ -18,7 +18,7 @@ const WHY = {
 const isSearch = reason === 'search';
 if (isSearch) {
   // לא מציגים את מילות החיפוש עצמן
-  document.title = 'החיפוש נחסם – שומר עיניים';
+  document.title = 'החיפוש נחסם – שומר עיניים פלוס';
   document.getElementById('title').textContent = 'החיפוש נחסם';
   document.getElementById('host').textContent = host || '';
 } else {

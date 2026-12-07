@@ -1,12 +1,28 @@
 # חנות התוספים של כרום: תשובות מוכנות לטופס
 
-המסמך מרכז את כל מה שצריך להדביק בלוח הבקרה של המפתח (Chrome Web Store Developer Dashboard). התשובות כתובות באנגלית, כי הבודקים בחנות קוראים אנגלית. הן נכונות לגרסה 0.12.5. בכל שינוי הרשאות או שינוי בשליחת מידע, צריך לעדכן גם את המסמך הזה וגם את [PRIVACY.md](../PRIVACY.md).
+המסמך מרכז את כל מה שצריך להדביק בלוח הבקרה של המפתח (Chrome Web Store Developer Dashboard). התשובות כתובות באנגלית, כי הבודקים בחנות קוראים אנגלית. הן נכונות לגרסה 0.12.9. בכל שינוי הרשאות או שינוי בשליחת מידע, צריך לעדכן גם את המסמך הזה וגם את [PRIVACY.md](../PRIVACY.md).
+
+## העלאה אוטומטית מ-GitHub (D69)
+כל ריליס רגיל (לא Pre-release) עולה לחנות ונשלח לבדיקה ולפרסום. צריך להגדיר פעם אחת חמישה סודות במאגר: **Settings ← Secrets and variables ← Actions ← New repository secret**.
+
+1. **`CWS_EXTENSION_ID`**: מזהה התוסף (32 אותיות), מופיע בלוח הבקרה של החנות ליד שם התוסף.
+2. **`CWS_PUBLISHER_ID`**: בלוח הבקרה, תחת **Account**, השדה Publisher ID.
+3. **פרויקט ב-Google Cloud** (console.cloud.google.com), באותו חשבון גוגל של החנות. בחשבון צריך אימות דו-שלבי.
+   - ליצור פרויקט חדש, לחפש **Chrome Web Store API** וללחוץ Enable.
+   - **OAuth consent screen**: סוג External, למלא שם ומייל, ולהוסיף את המייל שלך ב-Test users.
+   - **חשוב:** אחר כך ללחוץ **Publish app** (מצב In production). במצב Testing המפתח פג אחרי 7 ימים וההעלאה תיכשל. לא צריך לעבור אימות של גוגל.
+   - **Credentials ← Create credentials ← OAuth client ID**, סוג Web application. ב-Authorized redirect URIs להוסיף `https://developers.google.com/oauthplayground`. לשמור את ה-Client ID וה-Client secret: אלה **`CWS_CLIENT_ID`** ו-**`CWS_CLIENT_SECRET`**.
+4. **`CWS_REFRESH_TOKEN`**: בכתובת developers.google.com/oauthplayground, בגלגל השיניים לסמן "Use your own OAuth credentials" ולהדביק את שני הערכים. בצד שמאל להקליד בשדה החופשי `https://www.googleapis.com/auth/chromewebstore`, ללחוץ Authorize APIs ולהתחבר. אם מופיעה אזהרה שהאפליקציה לא מאומתת: Advanced ← Continue. אחר כך Exchange authorization code for tokens, ולהעתיק את ה-Refresh token.
+
+**פרסום גרסה:** להעלות את הגרסה ב-`extension/manifest.json` וב-`package.json`, להוסיף `docs/releases/vX.Y.Z.md`, ואז אחד מאלה: קומיט על main עם `[release]` בהודעה, או Actions ← build ← Run workflow עם release מסומן ו-prerelease **לא** מסומן. אם גרסה קודמת עדיין בבדיקה בחנות, לסמן גם store_replace_pending.
+
+בלוג של השלב Chrome Web Store רואים את המצב בחנות לפני ההעלאה ואת התשובה. החנות מפרסמת לבד אחרי שהבדיקה עוברת.
 
 ## לשונית Privacy practices
 
 ### Single purpose
 ```
-Shomer Einayim keeps the browser free of immodest images. It hides all images, video and ads on websites by default and shows only images that were checked locally on the user's computer and found to contain no human figures. Related protections serve the same purpose: blocking adult websites and searches, forcing safe search, and hiding news items on sensitive topics. When the connection already goes through the NetFree filter, the extension pauses itself.
+Shomer Einayim Plus keeps the browser free of immodest images. It hides all images, video and ads on websites by default and shows only images that were checked locally on the user's computer and found to contain no human figures. Related protections serve the same purpose: blocking adult websites and searches, forcing safe search, and hiding news items on sensitive topics. When the connection already goes through the NetFree filter, the extension pauses itself.
 ```
 
 ### Permission justification
@@ -37,7 +53,7 @@ Shomer Einayim keeps the browser free of immodest images. It hides all images, v
 
 ### Privacy policy URL
 ```
-https://github.com/leveitavotam/shomer-einayim/blob/main/PRIVACY.md
+https://github.com/leveitavotam/shomer-einayim-plus/blob/main/PRIVACY.md
 ```
 
 ## לשונית Store listing
@@ -46,7 +62,7 @@ https://github.com/leveitavotam/shomer-einayim/blob/main/PRIVACY.md
 המדיניות של החנות דורשת ששליחת שמות אתרים תתואר בבולט גם בעמוד התוסף, ולא רק במדיניות הפרטיות. לכן התיאור מזכיר אותה במפורש.
 
 ```
-שומר עיניים מסתיר את כל התמונות באתרים, ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם. כל האתרים נשארים פתוחים.
+שומר עיניים פלוס מסתיר את כל התמונות באתרים, ומציג רק תמונות שנבדקו במחשב שלך ונמצאו ללא דמויות אדם. כל האתרים נשארים פתוחים.
 
 • תמונות: כל תמונה מוסתרת עד שנבדקה. הבדיקה נעשית במחשב שלך, ושום תמונה לא נשלחת לשום מקום.
 • וידאו, אנימציות ופרסומות: חסומים.
@@ -55,9 +71,9 @@ https://github.com/leveitavotam/shomer-einayim/blob/main/PRIVACY.md
 • נטפרי: כשהחיבור עובר דרך נטפרי, התוסף משהה את עצמו וחוזר לפעול לבד כשיוצאים מנטפרי.
 
 חינמי, בקוד פתוח (רישיון MIT), בלי חשבון, בלי מעקב ובלי פרסומות.
-קוד המקור: https://github.com/leveitavotam/shomer-einayim
+קוד המקור: https://github.com/leveitavotam/shomer-einayim-plus
 
-Shomer Einayim hides all images on websites and shows only images checked on your own computer and found to contain no human figures. Video, animations and ads are blocked. Adult websites and searches are blocked and safe search is enforced; to detect adult websites, only the site's hostname is sent to Cloudflare's family DNS service. No images or page content ever leave your computer. Free and open source (MIT), no account, no tracking, no ads.
+Shomer Einayim Plus hides all images on websites and shows only images checked on your own computer and found to contain no human figures. Video, animations and ads are blocked. Adult websites and searches are blocked and safe search is enforced; to detect adult websites, only the site's hostname is sent to Cloudflare's family DNS service. No images or page content ever leave your computer. Free and open source (MIT), no account, no tracking, no ads.
 ```
 
 ## מה לצפות בבדיקה

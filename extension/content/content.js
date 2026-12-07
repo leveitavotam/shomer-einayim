@@ -1,4 +1,4 @@
-// שומר עיניים – סקריפט התוכן (isolated world).
+// שומר עיניים פלוס – סקריפט התוכן (isolated world).
 //
 // עיקרון היסוד: "חסום אלא אם אושר" (fail-closed).
 //  * hide.css מסתיר כל תמונה / svg / וידאו / canvas מהרגע הראשון.
@@ -539,7 +539,7 @@ html[data-shomer-site-pending] {
       pin(img, globalThis.__shomerPlaceholder(w, h, { kind: 'blocked', note }), 'placeholder');
       // הסיבה מופיעה כשמרחפים מעל התמונה החלופית (לאבחון)
       if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
-        img.setAttribute('title', 'שומר עיניים: ' + reasonText(res));
+        img.setAttribute('title', 'שומר עיניים פלוס: ' + reasonText(res));
         img.setAttribute('data-shomer-title', '');
       }
     }
@@ -891,7 +891,7 @@ html[data-shomer-site-pending] {
     if (!(w > 0 && h > 0)) [w, h] = attrSize(img);
     pin(img, globalThis.__shomerPlaceholder(w, h, { kind: 'blocked', note: debugMode ? REASON_TEXT.reported : '' }), 'placeholder');
     if (!img.hasAttribute('title') || img.hasAttribute('data-shomer-title')) {
-      img.setAttribute('title', 'שומר עיניים: ' + REASON_TEXT.reported);
+      img.setAttribute('title', 'שומר עיניים פלוס: ' + REASON_TEXT.reported);
       img.setAttribute('data-shomer-title', '');
     }
     const r = meta.res;
