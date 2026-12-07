@@ -1,11 +1,15 @@
 // מעלה את ה-zip של הגרסה לחנות התוספים של כרום ושולח אותה לבדיקה ולפרסום (Chrome Web Store API V2).
 // שימוש: node scripts/publish-store.mjs dist/shomer-einayim-plus-X.Y.Z.zip
-// משתני סביבה (סודות ב-GitHub): CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, CWS_PUBLISHER_ID, CWS_EXTENSION_ID.
+// משתני סביבה (סודות ב-GitHub): CWS_PUBLISHER_ID, CWS_EXTENSION_ID, ואחד משני סוגי הרשאה:
+//   CWS_SERVICE_ACCOUNT_JSON (מפתח JSON של חשבון שירות; הדרך המומלצת), או
+//   CWS_CLIENT_ID + CWS_CLIENT_SECRET + CWS_REFRESH_TOKEN (OAuth).
 // CWS_CANCEL_PENDING=true: לבטל קודם גרסה שממתינה לבדיקה בחנות, כדי שהגרסה החדשה תחליף אותה.
 import { readFileSync } from 'node:fs';
+import { createSign } from 'node:crypto';
 
 const env = (k) => (process.env[k] || '').trim();
-const need = ['CWS_CLIENT_ID', 'CWS_CLIENT_SECRET', 'CWS_REFRESH_TOKEN', 'CWS_PUBLISHER_ID', 'CWS_EXTENSION_ID'];
+const need = ['CWS_PUBLISHER_ID', 'CWS_EXTENSION_ID'].concat(
+  env('CWS_SERVICE_ACCOUNT_JSON') ? [] : ['CWS_CLIENT_ID', 'CWS_CLIENT_SECRET', 'CWS_REFRESH_TOKEN']);
 const missing = need.filter((k) => !env(k));
 if (missing.length) {
   console.log('חסרים סודות של החנות (' + missing.join(', ') + '). מדלגים על ההעלאה לחנות. ההוראות: docs/STORE.md');
@@ -26,15 +30,23 @@ async function call(url, opts = {}) {
   return body;
 }
 
+const SCOPE = 'https://www.googleapis.com/auth/chromewebstore';
+const b64url = (x) => Buffer.from(x).toString('base64url');
+let form;
+if (env('CWS_SERVICE_ACCOUNT_JSON')) {
+  const sa = JSON.parse(env('CWS_SERVICE_ACCOUNT_JSON'));
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' +
+    b64url(JSON.stringify({ iss: sa.client_email, scope: SCOPE, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const sig = createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
+  form = { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: unsigned + '.' + sig };
+} else {
+  form = { client_id: env('CWS_CLIENT_ID'), client_secret: env('CWS_CLIENT_SECRET'), refresh_token: env('CWS_REFRESH_TOKEN'), grant_type: 'refresh_token' };
+}
 const tok = await call('https://oauth2.googleapis.com/token', {
   method: 'POST',
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-  body: new URLSearchParams({
-    client_id: env('CWS_CLIENT_ID'),
-    client_secret: env('CWS_CLIENT_SECRET'),
-    refresh_token: env('CWS_REFRESH_TOKEN'),
-    grant_type: 'refresh_token'
-  })
+  body: new URLSearchParams(form)
 });
 const auth = { Authorization: `Bearer ${tok.access_token}` };
 

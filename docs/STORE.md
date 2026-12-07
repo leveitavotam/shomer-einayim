@@ -3,16 +3,15 @@
 המסמך מרכז את כל מה שצריך להדביק בלוח הבקרה של המפתח (Chrome Web Store Developer Dashboard). התשובות כתובות באנגלית, כי הבודקים בחנות קוראים אנגלית. הן נכונות לגרסה 0.12.9. בכל שינוי הרשאות או שינוי בשליחת מידע, צריך לעדכן גם את המסמך הזה וגם את [PRIVACY.md](../PRIVACY.md).
 
 ## העלאה אוטומטית מ-GitHub (D69)
-כל ריליס רגיל (לא Pre-release) עולה לחנות ונשלח לבדיקה ולפרסום. צריך להגדיר פעם אחת חמישה סודות במאגר: **Settings ← Secrets and variables ← Actions ← New repository secret**.
+כל ריליס רגיל (לא Pre-release) עולה לחנות ונשלח לבדיקה ולפרסום. ההרשאה היא דרך חשבון שירות (Service Account) של Google Cloud. צריך להגדיר פעם אחת שלושה סודות במאגר: **Settings ← Secrets and variables ← Actions ← New repository secret**.
 
-1. **`CWS_EXTENSION_ID`**: מזהה התוסף (32 אותיות), מופיע בלוח הבקרה של החנות ליד שם התוסף.
-2. **`CWS_PUBLISHER_ID`**: בלוח הבקרה, תחת **Account**, השדה Publisher ID.
-3. **פרויקט ב-Google Cloud** (console.cloud.google.com), באותו חשבון גוגל של החנות. בחשבון צריך אימות דו-שלבי.
-   - ליצור פרויקט חדש, לחפש **Chrome Web Store API** וללחוץ Enable.
-   - **OAuth consent screen**: סוג External, למלא שם ומייל, ולהוסיף את המייל שלך ב-Test users.
-   - **חשוב:** אחר כך ללחוץ **Publish app** (מצב In production). במצב Testing המפתח פג אחרי 7 ימים וההעלאה תיכשל. לא צריך לעבור אימות של גוגל.
-   - **Credentials ← Create credentials ← OAuth client ID**, סוג Web application. ב-Authorized redirect URIs להוסיף `https://developers.google.com/oauthplayground`. לשמור את ה-Client ID וה-Client secret: אלה **`CWS_CLIENT_ID`** ו-**`CWS_CLIENT_SECRET`**.
-4. **`CWS_REFRESH_TOKEN`**: בכתובת developers.google.com/oauthplayground, בגלגל השיניים לסמן "Use your own OAuth credentials" ולהדביק את שני הערכים. בצד שמאל להקליד בשדה החופשי `https://www.googleapis.com/auth/chromewebstore`, ללחוץ Authorize APIs ולהתחבר. אם מופיעה אזהרה שהאפליקציה לא מאומתת: Advanced ← Continue. אחר כך Exchange authorization code for tokens, ולהעתיק את ה-Refresh token.
+1. **פרויקט ב-Google Cloud** (console.cloud.google.com), באותו חשבון גוגל של החנות: ליצור פרויקט, לחפש **Chrome Web Store API** וללחוץ Enable.
+2. **חשבון שירות:** IAM & Admin ← Service Accounts ← Create service account. מספיק שם, ובלי תפקידים. בחשבון שנוצר: Keys ← Add key ← Create new key ← JSON. הקובץ יורד למחשב. את כל התוכן שלו מדביקים בסוד **`CWS_SERVICE_ACCOUNT_JSON`**.
+3. **חיבור לחנות:** בלוח הבקרה של החנות, תחת **Account**, בסעיף Service accounts, מוסיפים את המייל של חשבון השירות (`...@...iam.gserviceaccount.com`) ושומרים. אפשר רק חשבון שירות אחד לכל מפרסם.
+4. **`CWS_PUBLISHER_ID`**: באותו עמוד Account, בשדה Publisher ID.
+5. **`CWS_EXTENSION_ID`**: מזהה התוסף (32 אותיות), מופיע בלוח הבקרה ליד שם התוסף.
+
+(חלופה: אפשר להשתמש גם ב-OAuth, עם הסודות `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` ו-`CWS_REFRESH_TOKEN`. ההוראות נמצאות בתיעוד של גוגל, "Use the Chrome Web Store API".)
 
 **פרסום גרסה:** להעלות את הגרסה ב-`extension/manifest.json` וב-`package.json`, להוסיף `docs/releases/vX.Y.Z.md`, ואז אחד מאלה: קומיט על main עם `[release]` בהודעה, או Actions ← build ← Run workflow עם release מסומן ו-prerelease **לא** מסומן. אם גרסה קודמת עדיין בבדיקה בחנות, לסמן גם store_replace_pending.
 
