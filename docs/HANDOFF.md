@@ -4,8 +4,8 @@
 
 ## עדכון 2026-12-07 (גרסה 0.12.9): שם חדש וחנות
 - השם הוא עכשיו **שומר עיניים פלוס** והמאגר `leveitavotam/shomer-einayim-plus` (D69).
-- כל ריליס רגיל עולה לחנות אוטומטית, אחרי שבעל הפרויקט יגדיר את סודות `CWS_*` לפי `docs/STORE.md`. עד אז השלב מדלג.
-- 0.12.9 עוד לא פורסמה. אחרי הגדרת הסודות: Actions ← build ← Run workflow עם release מסומן, prerelease לא מסומן, ו-store_replace_pending מסומן (כדי להחליף את הגרסה הישנה שבבדיקה).
+- כל ריליס רגיל עולה לחנות אוטומטית דרך חשבון שירות (`store-uploader@shomer-einayim-plus.iam.gserviceaccount.com`). הסודות `CWS_SERVICE_ACCOUNT_JSON`, `CWS_PUBLISHER_ID` ו-`CWS_EXTENSION_ID` הוגדרו.
+- 0.12.9 פורסמה כריליס ב-2026-12-07, הועלתה לחנות ונשלחה לבדיקה (PENDING_REVIEW). בחנות מפורסמת כרגע 0.12.1.
 
 ## 0. מצב נוכחי (0.12.8, פורסמה 2026-12-06) ומה פתוח
 
